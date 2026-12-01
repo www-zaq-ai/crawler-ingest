@@ -1,0 +1,36 @@
+{
+  "revision": "dd6928c2c3fe4d3e79ae109692407fcc07bf0bbc",
+  "note": "Instrumented cumulative OS high-water marks, not live RSS or an allocation breakdown.",
+  "stages": [
+    {
+      "stage": "interpreter and diagnostic imports",
+      "peak_rss_mib": 16.890625,
+      "elapsed_seconds": 5.458015948534012e-06
+    },
+    {
+      "stage": "MarkItDown import and initialization",
+      "peak_rss_mib": 125.046875,
+      "elapsed_seconds": 0.7470585000701249
+    },
+    {
+      "stage": "all worksheet DataFrames loaded",
+      "peak_rss_mib": 151.359375,
+      "elapsed_seconds": 4.256334542063996
+    },
+    {
+      "stage": "DataFrame HTML generated",
+      "peak_rss_mib": 203.15625,
+      "elapsed_seconds": 5.6503779999911785
+    },
+    {
+      "stage": "HTML parsed and converted to Markdown",
+      "peak_rss_mib": 641.484375,
+      "elapsed_seconds": 15.494919250020757
+    },
+    {
+      "stage": "convert_file returned",
+      "peak_rss_mib": 641.484375,
+      "elapsed_seconds": 15.575092958053574
+    }
+  ]
+}
