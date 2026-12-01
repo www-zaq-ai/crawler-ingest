@@ -2,7 +2,7 @@
 
 import pytest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from xlsx_to_md import convert_file, process_folder, main
 
@@ -11,10 +11,10 @@ from xlsx_to_md import convert_file, process_folder, main
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _make_convert_result(text: str) -> MagicMock:
-    result = MagicMock()
-    result.text_content = text
-    return result
+def _write_result(text: str):
+    def write(input_path, output):
+        output.write(text)
+    return write
 
 
 # ---------------------------------------------------------------------------
@@ -27,7 +27,7 @@ class TestConvertFile:
         input_path.write_bytes(b"fake")
         output_path = tmp_path / "report.md"
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("## Sheet1\n\nHello")):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("## Sheet1\n\nHello")):
             success = convert_file(input_path, output_path, quiet=True)
 
         assert success is True
@@ -39,7 +39,7 @@ class TestConvertFile:
         input_path.write_bytes(b"fake")
         output_path = tmp_path / "nested" / "deep" / "report.md"
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("content")):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("content")):
             success = convert_file(input_path, output_path, quiet=True)
 
         assert success is True
@@ -50,7 +50,7 @@ class TestConvertFile:
         input_path.write_bytes(b"fake")
         output_path = tmp_path / "bad.md"
 
-        with patch("xlsx_to_md._converter.convert", side_effect=RuntimeError("boom")):
+        with patch("xlsx_to_md._write_markdown", side_effect=RuntimeError("boom")):
             success = convert_file(input_path, output_path, quiet=True)
 
         assert success is False
@@ -61,7 +61,7 @@ class TestConvertFile:
         input_path.write_bytes(b"fake")
         output_path = tmp_path / "report.md"
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("hi")):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("hi")):
             convert_file(input_path, output_path, quiet=True)
 
         assert capsys.readouterr().out == ""
@@ -71,7 +71,7 @@ class TestConvertFile:
         input_path.write_bytes(b"fake")
         output_path = tmp_path / "report.md"
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("hi")):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("hi")):
             convert_file(input_path, output_path, quiet=False)
 
         out = capsys.readouterr().out
@@ -83,19 +83,20 @@ class TestConvertFile:
         output_path = tmp_path / "report.md"
         content = "Héllo wörld — em dash"
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result(content)):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result(content)):
             convert_file(input_path, output_path, quiet=True)
 
         assert output_path.read_text(encoding="utf-8") == content
 
-    def test_passes_input_path_to_markitdown(self, tmp_path):
+    def test_passes_input_path_to_writer(self, tmp_path):
         input_path = tmp_path / "report.xlsx"
         input_path.write_bytes(b"fake")
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("x")) as conv:
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("x")) as conv:
             convert_file(input_path, tmp_path / "report.md", quiet=True)
 
-        conv.assert_called_once_with(str(input_path))
+        assert conv.call_count == 1
+        assert conv.call_args.args[0] == input_path
 
     @pytest.mark.parametrize("suffix", [".xlsx", ".xls", ".csv"])
     def test_converts_every_supported_extension(self, tmp_path, suffix):
@@ -103,7 +104,7 @@ class TestConvertFile:
         input_path.write_bytes(b"fake")
         output_path = tmp_path / "data.md"
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("## S")):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("## S")):
             success = convert_file(input_path, output_path, quiet=True)
 
         assert success is True
@@ -123,7 +124,7 @@ class TestProcessFolder:
         (tmp_path / "sheet.xlsx").write_bytes(b"fake")
         out_dir = tmp_path / "out"
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("## Sheet1")):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("## Sheet1")):
             result = process_folder(tmp_path, out_dir, quiet=True)
 
         assert result == {"total": 1, "success": 1, "failed": 0}
@@ -134,7 +135,7 @@ class TestProcessFolder:
             (tmp_path / name).write_bytes(b"fake")
         out_dir = tmp_path / "out"
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("| a | b |")):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("| a | b |")):
             result = process_folder(tmp_path, out_dir, quiet=True)
 
         assert result["total"] == 3
@@ -146,12 +147,12 @@ class TestProcessFolder:
         (tmp_path / "bad.xlsx").write_bytes(b"fake")
         out_dir = tmp_path / "out"
 
-        def _side_effect(path):
+        def _side_effect(path, output):
             if "bad" in str(path):
                 raise RuntimeError("corrupt")
-            return _make_convert_result("ok")
+            output.write("ok")
 
-        with patch("xlsx_to_md._converter.convert", side_effect=_side_effect):
+        with patch("xlsx_to_md._write_markdown", side_effect=_side_effect):
             result = process_folder(tmp_path, out_dir, quiet=True)
 
         assert result["total"] == 2
@@ -164,7 +165,7 @@ class TestProcessFolder:
         (sub / "nested.xlsx").write_bytes(b"fake")
         out_dir = tmp_path / "out"
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("x")):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("x")):
             process_folder(tmp_path, out_dir, quiet=True)
 
         assert (out_dir / "sub" / "nested.md").exists()
@@ -172,7 +173,7 @@ class TestProcessFolder:
     def test_verbose_prints_summary(self, tmp_path, capsys):
         (tmp_path / "sheet.xlsx").write_bytes(b"fake")
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("x")):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("x")):
             process_folder(tmp_path, tmp_path / "out", quiet=False)
 
         assert "1/1" in capsys.readouterr().out
@@ -182,7 +183,7 @@ class TestProcessFolder:
             (tmp_path / name).write_bytes(b"fake")
         out_dir = tmp_path / "out"
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("x")):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("x")):
             result = process_folder(tmp_path, out_dir, quiet=True)
 
         assert result == {"total": 3, "success": 3, "failed": 0}
@@ -194,7 +195,7 @@ class TestProcessFolder:
             (tmp_path / name).write_bytes(b"fake")
         out_dir = tmp_path / "out"
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("x")):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("x")):
             result = process_folder(tmp_path, out_dir, quiet=True)
 
         assert result == {"total": 1, "success": 1, "failed": 0}
@@ -204,7 +205,7 @@ class TestProcessFolder:
         (tmp_path / "loud.XLSX").write_bytes(b"fake")
         out_dir = tmp_path / "out"
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("x")):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("x")):
             result = process_folder(tmp_path, out_dir, quiet=True)
 
         assert result == {"total": 1, "success": 1, "failed": 0}
@@ -220,7 +221,7 @@ class TestMain:
         xlsx.write_bytes(b"fake")
         monkeypatch.setattr("sys.argv", ["xlsx_to_md.py", str(xlsx)])
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("# Hi")):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("# Hi")):
             with pytest.raises(SystemExit) as exc:
                 main()
 
@@ -233,7 +234,7 @@ class TestMain:
         out = tmp_path / "custom.md"
         monkeypatch.setattr("sys.argv", ["xlsx_to_md.py", str(xlsx), "--output", str(out)])
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("hi")):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("hi")):
             with pytest.raises(SystemExit) as exc:
                 main()
 
@@ -264,7 +265,7 @@ class TestMain:
         src.write_bytes(b"fake")
         monkeypatch.setattr("sys.argv", ["xlsx_to_md.py", str(src)])
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("x")):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("x")):
             with pytest.raises(SystemExit) as exc:
                 main()
 
@@ -272,7 +273,7 @@ class TestMain:
         assert src.with_suffix(".md").exists()
 
     def test_sheet_flag_is_no_longer_accepted(self, tmp_path, monkeypatch):
-        """--sheet was dropped: markitdown converts the whole workbook in one pass."""
+        """The CLI always converts the whole workbook."""
         src = tmp_path / "report.xlsx"
         src.write_bytes(b"fake")
         monkeypatch.setattr("sys.argv", ["xlsx_to_md.py", str(src), "--sheet", "Summary"])
@@ -290,7 +291,7 @@ class TestMain:
             ["xlsx_to_md.py", "--input-folder", str(tmp_path), "--output-folder", str(out_dir)],
         )
 
-        with patch("xlsx_to_md._converter.convert", return_value=_make_convert_result("hi")):
+        with patch("xlsx_to_md._write_markdown", side_effect=_write_result("hi")):
             with pytest.raises(SystemExit) as exc:
                 main()
 
@@ -316,7 +317,7 @@ class TestMain:
             ["xlsx_to_md.py", "--input-folder", str(tmp_path), "--output-folder", str(out_dir)],
         )
 
-        with patch("xlsx_to_md._converter.convert", side_effect=RuntimeError("boom")):
+        with patch("xlsx_to_md._write_markdown", side_effect=RuntimeError("boom")):
             with pytest.raises(SystemExit) as exc:
                 main()
 
