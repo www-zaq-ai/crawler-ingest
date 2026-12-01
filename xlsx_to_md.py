@@ -1,8 +1,8 @@
 """
 xlsx_to_md.py — Convert .xlsx / .xls / .csv files to clean markdown.
 
-Uses markitdown[xlsx,xls] for conversion. Each sheet becomes an H2 section
-containing a markdown table.
+Streams XLSX worksheet tables with openpyxl; uses markitdown for XLS/CSV.
+Each sheet becomes an H2 section containing a markdown table.
 
 Usage:
     # Single file (all sheets)
@@ -20,27 +20,44 @@ Usage:
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
-try:
-    from markitdown import MarkItDown
-except ImportError:
-    print("markitdown is not installed. Run: pip install 'markitdown[xlsx,xls]'")
-    sys.exit(1)
+from xlsx_tables import write_xlsx_markdown
 
 SUPPORTED_EXTENSIONS = {".xlsx", ".xls", ".csv"}
 
-_converter = MarkItDown()
+_converter = None
+
+
+def _legacy_markdown(input_path: Path) -> str:
+    global _converter
+    if _converter is None:
+        from markitdown import MarkItDown
+
+        _converter = MarkItDown()
+    return _converter.convert(str(input_path)).text_content
+
+
+def _write_markdown(input_path: Path, output):
+    if input_path.suffix.lower() == ".xlsx":
+        write_xlsx_markdown(input_path, output)
+    else:
+        output.write(_legacy_markdown(input_path))
 
 
 def convert_file(input_path: Path, output_path: Path, quiet: bool = False) -> bool:
     """Convert a single spreadsheet file to markdown. Returns True on success."""
+    temporary_path = None
     try:
-        result = _converter.convert(str(input_path))
-        markdown = result.text_content
-
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(markdown, encoding="utf-8")
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", newline="", dir=output_path.parent,
+            prefix=f".{output_path.name}.", suffix=".tmp", delete=False,
+        ) as output:
+            temporary_path = Path(output.name)
+            _write_markdown(input_path, output)
+        temporary_path.replace(output_path)
 
         if not quiet:
             print(f"  ✔  {input_path.name}  →  {output_path}")
@@ -50,6 +67,9 @@ def convert_file(input_path: Path, output_path: Path, quiet: bool = False) -> bo
     except Exception as e:
         print(f"  ✘  {input_path.name}: {e}", file=sys.stderr)
         return False
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
 
 def process_folder(
@@ -94,7 +114,7 @@ def process_folder(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Convert .xlsx / .xls / .csv files to markdown (markitdown).",
+        description="Convert .xlsx / .xls / .csv files to markdown.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
     )
