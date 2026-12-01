@@ -1,0 +1,21 @@
+{
+  "peak_rss_mib": 691.578125,
+  "elapsed_seconds_including_import": 14.6867821670603,
+  "python": "3.13.0 (main, Nov  5 2024, 14:06:46) [Clang 15.0.0 (clang-1500.1.0.2.5)]",
+  "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "architecture": "arm64",
+  "dependencies": {
+    "markitdown": "0.1.5",
+    "openpyxl": "3.1.5",
+    "pandas": "3.0.6",
+    "numpy": "2.5.3",
+    "lxml": "6.1.3",
+    "markdownify": "1.2.2"
+  },
+  "mode": "baseline",
+  "revision": "2ab0d8d83d5774d595cb48f19ad131fed7514f1e",
+  "fixture_sha256": "3202e7b3a91edb18161b0a7c2ff033485a14f282c361da46d84e5831ebfecaef",
+  "input_bytes": 1050681,
+  "output_bytes": 4449083,
+  "output_sha256": "549867921d4a0fc3f8f2235fc5d8ffcd565e14919dbe0a4c1b397b976c4b02eb"
+}
