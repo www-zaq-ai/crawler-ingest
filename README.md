@@ -182,6 +182,17 @@ python pipeline.py --input-folder ./crawled/pdfs --output-folder ./markdown
 
 ## 📝 Document Conversion
 
+Office converters produce final Markdown with image descriptions when passed
+`--describe-images`, for example `python docx_to_md.py report.docx --describe-images`.
+The same flag works with `pptx_to_md.py`, `xlsx_to_md.py` and folder conversion.
+Use `--images-dir` separately for caller-owned extraction artifacts; description
+mode cleans its temporary images. These flags are mutually exclusive.
+Description reports default to `<output>.result.json`; use `--report` for a
+custom single-file report or `--report-folder` for folder reports. Partial or
+failed descriptions exit nonzero and do not replace final Markdown.
+Run a converter with `--help` for vision configuration, prompt and timeout options.
+Existing converter invocations retain their behavior.
+
 ### DOCX → Markdown
 
 Converts Word documents to clean markdown using **markitdown**.

@@ -1,0 +1,124 @@
+{
+  "assets": {
+    "A": {
+      "path": "assets/image-a.png",
+      "sha256": "cd3c72de3eb1d359ce13ede7744a8c6b01fad65a6feadec504bc6e86eb192f61",
+      "mime": "image/png",
+      "stub_description": "Image A: blue circle. Start: collect documents."
+    },
+    "B": {
+      "path": "assets/image-b.png",
+      "sha256": "6e52669afbf7a6cd0cedaba87b2dd13a0240e40d508a23264137786b5834e84d",
+      "mime": "image/png",
+      "stub_description": "Image B: red triangle. Review: check image content."
+    },
+    "C": {
+      "path": "assets/image-c.png",
+      "sha256": "5c045d2a3a0c09426c7d40da3f1ee08c696cbe8614439cb83028784ccea721f0",
+      "mime": "image/png",
+      "stub_description": "Image C: green square. Done: publish Markdown."
+    }
+  },
+  "documents": {
+    "embedded-images.docx": {
+      "unique_assets": 3,
+      "occurrences": [
+        {
+          "asset": "A",
+          "context": "paragraph",
+          "order": 1
+        },
+        {
+          "asset": "B",
+          "context": "paragraph",
+          "order": 2
+        },
+        {
+          "asset": "A",
+          "context": "paragraph, repeated A",
+          "order": 3
+        },
+        {
+          "asset": "C",
+          "context": "table cell",
+          "order": 4
+        },
+        {
+          "asset": "B",
+          "context": "heading, repeated B",
+          "order": 5
+        }
+      ]
+    },
+    "embedded-images.pptx": {
+      "unique_assets": 3,
+      "occurrences": [
+        {
+          "asset": "A",
+          "slide": 1,
+          "context": "picture"
+        },
+        {
+          "asset": "B",
+          "slide": 1,
+          "context": "picture"
+        },
+        {
+          "asset": "A",
+          "slide": 2,
+          "context": "repeated picture"
+        },
+        {
+          "asset": "B",
+          "slide": 2,
+          "context": "grouped picture"
+        },
+        {
+          "asset": "C",
+          "slide": 2,
+          "context": "grouped picture"
+        },
+        {
+          "asset": "C",
+          "slide": 3,
+          "context": "image-only slide"
+        }
+      ]
+    },
+    "embedded-images.xlsx": {
+      "unique_assets": 3,
+      "occurrences": [
+        {
+          "asset": "A",
+          "worksheet": "Overview",
+          "anchor_type": "oneCellAnchor",
+          "cell": "C4"
+        },
+        {
+          "asset": "B",
+          "worksheet": "Overview",
+          "anchor_type": "twoCellAnchor",
+          "cell": "C18"
+        },
+        {
+          "asset": "A",
+          "worksheet": "Repeated assets",
+          "anchor_type": "oneCellAnchor",
+          "cell": "C4"
+        },
+        {
+          "asset": "C",
+          "worksheet": "Repeated assets",
+          "anchor_type": "absoluteAnchor",
+          "cell": null
+        },
+        {
+          "asset": "C",
+          "worksheet": "Image only",
+          "anchor_type": "oneCellAnchor",
+          "cell": "C4"
+        }
+      ]
+    }
+  }
+}
