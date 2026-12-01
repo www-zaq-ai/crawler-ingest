@@ -19,6 +19,7 @@ Usage:
 """
 
 import argparse
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -48,16 +49,23 @@ def _write_markdown(input_path: Path, output):
 
 def convert_file(input_path: Path, output_path: Path, quiet: bool = False) -> bool:
     """Convert a single spreadsheet file to markdown. Returns True on success."""
-    temporary_path = None
     try:
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", newline="", dir=output_path.parent,
-            prefix=f".{output_path.name}.", suffix=".tmp", delete=False,
-        ) as output:
-            temporary_path = Path(output.name)
-            _write_markdown(input_path, output)
-        temporary_path.replace(output_path)
+        # A private directory protects partial output while ordinary file creation
+        # applies the current umask. No process-global umask change is needed.
+        with tempfile.TemporaryDirectory(
+            dir=output_path.parent, prefix=f".{output_path.name}.", suffix=".tmp",
+        ) as directory:
+            temporary_path = Path(directory) / "output.md"
+            with temporary_path.open("w", encoding="utf-8", newline="") as output:
+                _write_markdown(input_path, output)
+            try:
+                existing_mode = stat.S_IMODE(output_path.stat().st_mode)
+            except FileNotFoundError:
+                pass
+            else:
+                temporary_path.chmod(existing_mode)
+            temporary_path.replace(output_path)
 
         if not quiet:
             print(f"  ✔  {input_path.name}  →  {output_path}")
@@ -67,9 +75,6 @@ def convert_file(input_path: Path, output_path: Path, quiet: bool = False) -> bo
     except Exception as e:
         print(f"  ✘  {input_path.name}: {e}", file=sys.stderr)
         return False
-    finally:
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
 
 
 def process_folder(

@@ -17,8 +17,10 @@ from typing import TextIO
 _NA = {"", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN",
        "-nan", "1.#IND", "1.#QNAN", "<NA>", "N/A", "NA", "NULL", "NaN",
        "None", "n/a", "nan", "null"}
-_NUMBER = re.compile(r"[+-]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|inf(?:inity)?)\Z", re.I)
-_INTEGER = re.compile(r"[+-]?\d+\Z")
+# The legacy numeric parser accepts ASCII digits, unlike Python int/float.
+# Unicode digit strings are identifiers and must retain their original spelling.
+_NUMBER = re.compile(r"[+-]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|inf(?:inity)?)\Z", re.I | re.ASCII)
+_INTEGER = re.compile(r"[+-]?\d+\Z", re.ASCII)
 _ERROR_HEADER = float("nan")
 _TRUE = {"True", "TRUE", "true"}
 _FALSE = {"False", "FALSE", "false"}
@@ -91,7 +93,10 @@ class _Column:
         if number is not None:
             self.floating |= isinstance(number, float)
             if math.isfinite(number):
-                fixed = f"{number: .6f}"
+                # HTML float formatting has no positive-number sign padding.
+                # Counting that space can incorrectly select scientific notation
+                # and round away significant decimal digits in another row.
+                fixed = f"{number:.6f}"
                 self.decimals = max(self.decimals, len(fixed.split(".")[1].rstrip("0")))
                 self.whole_width = max(self.whole_width, len(fixed.split(".")[0]))
                 self.small |= 0 < abs(number) < 1e-6
