@@ -27,7 +27,12 @@ except ImportError:
     print("markitdown is not installed. Run: pip install 'markitdown[docx]'")
     sys.exit(1)
 
-_converter = MarkItDown()
+from docx_images import OrdinaryDocxConverter
+
+# Register only the DOCX backend here: a failed conversion must not fall back
+# to the built-in DOCX converter and repeat the discarded base64 allocations.
+_converter = MarkItDown(enable_builtins=False)
+_converter.register_converter(OrdinaryDocxConverter())
 
 
 def convert_file(input_path: Path, output_path: Path, quiet: bool = False) -> bool:
