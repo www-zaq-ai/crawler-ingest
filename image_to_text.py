@@ -66,7 +66,8 @@ class PixtralImageProcessor:
     def __init__(self, api_key: Optional[str] = None,
                  api_url: Optional[str] = None,
                  model: Optional[str] = None,
-                 system_prompt: Optional[str] = None):
+                 system_prompt: Optional[str] = None,
+                 *, request_timeout: Optional[float] = None):
         """
         Initialize Pixtral processor
 
@@ -75,6 +76,7 @@ class PixtralImageProcessor:
             api_url: Override the default Scaleway API endpoint
             model: Override the default model name
             system_prompt: System prompt injected before every request (overrides none by default)
+            request_timeout: Opt-in transport timeout in seconds, with retries disabled
         """
         api_key = api_key or os.getenv('SCALEWAY_API_KEY')
         if not api_key:
@@ -88,6 +90,8 @@ class PixtralImageProcessor:
             api_key=api_key,
             base_url=base_url,
             max_tokens=500,
+            **({'timeout': request_timeout, 'max_retries': 0}
+               if request_timeout is not None else {}),
         )
         self.system_prompt = system_prompt
     
@@ -183,7 +187,7 @@ class PixtralImageProcessor:
         return cleaned
     
     def get_image_description(self, image_path: str, prompt: Optional[str] = None, 
-                             clean: bool = True) -> str:
+                             clean: bool = True, *, mime_type: Optional[str] = None) -> str:
         """
         Get text description of an image
         
@@ -191,6 +195,7 @@ class PixtralImageProcessor:
             image_path: Path to image file
             prompt: Custom prompt (default: describe image for RAG)
             clean: Apply post-processing to remove verbose fluff
+            mime_type: Opt-in image MIME; legacy callers retain the JPEG default
         
         Returns:
             Text description of the image
@@ -205,7 +210,7 @@ class PixtralImageProcessor:
         base64_image = self.encode_image(image_path)
         human = HumanMessage(content=[
             {"type": "text", "text": prompt},
-            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{base64_image}"}},
+            {"type": "image_url", "image_url": {"url": f"data:{mime_type or 'image/jpeg'};base64,{base64_image}"}},
         ])
         messages = [SystemMessage(content=self.system_prompt), human] if self.system_prompt else [human]
         print(f"  → Calling API ({self.llm.model_name})...", flush=True)

@@ -1,0 +1,263 @@
+"""Internal Office description orchestration used by the existing converters.
+
+This helper owns its temporary directory. Extraction-only converters do not.
+No PDF orchestration or provider implementation is replaced.
+"""
+import argparse
+from collections import Counter
+import json
+import math
+import os
+from pathlib import Path
+import sys
+import tempfile
+
+from inject_descriptions import inject_descriptions
+from markdown_images import iter_images
+from office_images import atomic_write, extract_office
+
+
+def describe_office(source, output=None, *, processor=None, api_key=None,
+                    api_url=None, model=None, system_prompt=None, prompt=None,
+                    prompt_mode='describe', clean=True, request_timeout=60,
+                    temp_parent=None):
+    """Return a JSON-serializable outcome; publish output only on full success.
+
+    An injected processor implements PixtralImageProcessor.get_image_description.
+    It is intended for tests or caller-configured instances of that processor,
+    not as a new provider interface. Failed/partial results include the manifest
+    and per-asset errors, never Markdown with expired temporary references.
+    Exceptions at conversion/provider boundaries become structured errors;
+    temporary files are also cleaned on exceptions escaping this function.
+    """
+    result = {'schema_version': 1, 'status': 'failed', 'markdown': None,
+              'errors': [], 'manifest': None, 'described_assets': 0,
+              'described_occurrences': 0}
+    try:
+        if not math.isfinite(request_timeout) or request_timeout <= 0:
+            raise ValueError('request_timeout must be finite and positive')
+        if prompt_mode not in {'describe', 'transcribe'}:
+            raise ValueError('prompt_mode must be describe or transcribe')
+        with tempfile.TemporaryDirectory(prefix='office-', dir=temp_parent) as temporary:
+            root = Path(temporary)
+            markdown_path = root / 'extracted.md'
+            images = root / 'images'
+            manifest = extract_office(source, markdown_path, images)
+            result['manifest'] = manifest
+            result['errors'].extend(manifest['errors'])
+            if not markdown_path.exists():
+                return result
+            ready = [a for a in manifest['assets'] if a['status'] == 'ready']
+            if ready and processor is None:
+                if not (api_key or os.getenv('SCALEWAY_API_KEY')):
+                    result['errors'].append({'code': 'missing_configuration',
+                                             'message': 'Set SCALEWAY_API_KEY or pass api_key to describe Office images'})
+                    return result
+                from image_to_text import PixtralImageProcessor
+                processor = PixtralImageProcessor(
+                    api_key=api_key, api_url=api_url, model=model,
+                    system_prompt=(system_prompt if system_prompt is not None
+                                   else os.getenv('PIXTRAL_SYSTEM_PROMPT')),
+                    request_timeout=request_timeout)
+            descriptions = {}
+            if ready:
+                from image_to_text import DESCRIBE_PROMPT, TRANSCRIBE_PROMPT, emit_progress
+                selected_prompt = prompt or (TRANSCRIBE_PROMPT if prompt_mode == 'transcribe' else DESCRIBE_PROMPT)
+                emit_progress('image_to_text', 0, len(ready), status='started')
+                for index, asset in enumerate(ready, 1):
+                    emit_progress('image_to_text', index, len(ready), label=asset['filename'])
+                    try:
+                        description = processor.get_image_description(
+                            str(images / asset['filename']), selected_prompt,
+                            clean=clean, mime_type=asset['mime'])
+                        if not isinstance(description, str) or not description.strip() or description.startswith('ERROR:'):
+                            raise ValueError('Empty or error description returned')
+                        descriptions[asset['filename']] = description
+                        asset['description_status'] = 'success'
+                    except Exception as exc:
+                        # SDKs wrap transport timeouts in their own TimeoutError
+                        # subclasses; retain a stable public outcome code.
+                        code = 'timeout' if any('timeout' in cls.__name__.lower() for cls in type(exc).__mro__) else 'description_error'
+                        asset['description_status'] = code
+                        result['errors'].append({'code': code, 'asset_id': asset['id'], 'message': str(exc)})
+                emit_progress('image_to_text', len(ready), len(ready), status='completed')
+            result['described_assets'] = len(descriptions)
+            final, count = inject_descriptions(str(markdown_path), descriptions, format_style='auto')
+            result['described_occurrences'] = count
+            if count != len(manifest['occurrences']) and not result['errors']:
+                result['errors'].append({'code': 'incomplete_injection', 'message': 'Not all image occurrences received descriptions'})
+            if result['errors']:
+                result['status'] = 'partial' if descriptions else 'failed'
+                return result
+            # Replacement counts above account for extracted occurrences; any
+            # remaining parsed image (local or data URI) is incomplete injection.
+            # Encoding markers alone can be ordinary document text.
+            if any(iter_images(final)):
+                result['errors'].append({'code': 'incomplete_injection', 'message': 'Image references or embedded image payloads remain'})
+                return result
+            if output is not None:
+                atomic_write(output, final.encode('utf-8'))
+            result.update(status='success', markdown=final)
+            return result
+    except Exception as exc:
+        result['errors'].append({'code': 'pipeline_error', 'message': str(exc)})
+        return result
+
+
+def _add_description_arguments(parser):
+    """Shared CLI options; converters retain ownership of their entry points."""
+    parser.add_argument('--describe-images', action='store_true',
+                        help='Describe embedded images and clean temporary assets; writes <output>.result.json')
+    parser.add_argument('--report', type=Path, help='Description report path (single-file mode)')
+    parser.add_argument('--report-folder', type=Path, help='Description reports root (folder mode)')
+    for option in ('api-key', 'api-url', 'model', 'prompt', 'system-prompt'):
+        parser.add_argument('--' + option)
+    parser.add_argument('--system-prompt-file', help='System prompt file, or - for stdin')
+    parser.add_argument('--prompt-mode', choices=['describe', 'transcribe'])
+    parser.add_argument('--request-timeout', type=float, help='Per-request timeout in seconds (default: 60)')
+    parser.add_argument('--no-clean', dest='clean', action='store_false', default=None,
+                        help='Skip description response cleaning')
+
+
+def _description_cli_options(parser, args):
+    options = {name: getattr(args, name) for name in (
+        'api_key', 'api_url', 'model', 'prompt', 'system_prompt',
+        'system_prompt_file', 'prompt_mode', 'request_timeout', 'clean')
+        if getattr(args, name) is not None}
+    if args.describe_images and args.images_dir is not None:
+        parser.error('--describe-images cannot be combined with --images-dir')
+    if (options or args.report is not None or args.report_folder is not None) and not args.describe_images:
+        parser.error('Vision configuration and reports require --describe-images')
+    if args.input_folder and args.report is not None:
+        parser.error('Use --report-folder instead of --report in folder mode')
+    if not args.input_folder and args.report_folder is not None:
+        parser.error('--report-folder requires --input-folder')
+    if args.describe_images:
+        options['describe_images'] = True
+        if args.report is not None:
+            options['report'] = args.report
+        if args.report_folder is not None:
+            options['report_folder'] = args.report_folder
+        # Resolve stdin once for folder mode, rather than consuming it per file.
+        if options.get('system_prompt_file') == '-':
+            options.pop('system_prompt_file')
+            options['system_prompt'] = sys.stdin.read().strip()
+    return options
+
+
+def _failed_outcome(code, message):
+    return {'schema_version': 1, 'status': 'failed', 'markdown': None,
+            'errors': [{'code': code, 'message': message}], 'manifest': None,
+            'described_assets': 0, 'described_occurrences': 0}
+
+
+def _folder_description_paths(files, input_folder, output_folder, report_folder):
+    """Keep per-document Markdown/reports distinct when input stems collide."""
+    relatives = {path: path.relative_to(input_folder).with_suffix('.md') for path in files}
+    while True:
+        counts = Counter(relatives.values())
+        collisions = [path for path, relative in relatives.items() if counts[relative] > 1]
+        if not collisions:
+            break
+        for path in collisions:
+            relatives[path] = Path(str(path.relative_to(input_folder)) + '.md')
+    paths = {}
+    for path, relative in relatives.items():
+        output = Path(output_folder) / relative
+        report = (Path(report_folder) / (str(relative) + '.result.json')
+                  if report_folder is not None else Path(str(output) + '.result.json'))
+        paths[path] = (output, report)
+    return paths
+
+
+def _convert_described_file(source, output, quiet=False, *, images_dir=None,
+                            report=None, system_prompt_file=None, **options):
+    """Adapt the internal outcome to converter booleans and durable reports."""
+    source, output = Path(source), Path(output)
+    report = Path(report) if report is not None else Path(str(output) + '.result.json')
+    # A report must never replace the input or the requested Markdown.
+    if report.resolve() in {source.resolve(), output.resolve()}:
+        print('Description report must differ from input and output paths', file=sys.stderr)
+        return False
+    try:
+        if images_dir is not None:
+            raise ValueError('describe_images cannot be combined with images_dir')
+        if output.resolve() == source.resolve():
+            raise ValueError('Description output must differ from the input path')
+        if system_prompt_file is not None:
+            try:
+                options['system_prompt'] = (sys.stdin.read() if str(system_prompt_file) == '-' else
+                    Path(system_prompt_file).read_text(encoding='utf-8')).strip()
+            except (OSError, UnicodeError) as exc:
+                outcome = _failed_outcome('missing_configuration', str(exc))
+            else:
+                outcome = describe_office(source, **options)
+        else:
+            outcome = describe_office(source, **options)
+    except (TypeError, ValueError) as exc:
+        outcome = _failed_outcome('invalid_options', str(exc))
+    except Exception as exc:
+        outcome = _failed_outcome('pipeline_error', str(exc))
+    try:
+        # Do not publish Markdown if writing its outcome report fails.
+        atomic_write(report, json.dumps(outcome, indent=2, ensure_ascii=False).encode('utf-8'))
+        if outcome['status'] == 'success':
+            try:
+                atomic_write(output, outcome['markdown'].encode('utf-8'))
+            except Exception as exc:
+                outcome.update(status='failed', markdown=None)
+                outcome['errors'].append({'code': 'output_error', 'message': str(exc)})
+                atomic_write(report, json.dumps(outcome, indent=2, ensure_ascii=False).encode('utf-8'))
+    except Exception as exc:
+        print(f'  ✘  {source.name}: cannot publish description output/report: {exc}', file=sys.stderr)
+        return False
+    if outcome['status'] != 'success':
+        print(f"  ✘  {source.name}: image description {outcome['status']}; see {report}", file=sys.stderr)
+        return False
+    if not quiet:
+        print(f'  ✔  {source.name}  →  {output}')
+    return True
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Convert Office documents and describe embedded raster pictures')
+    parser.add_argument('input', type=Path)
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--report', type=Path, help='JSON outcome (default: <output>.result.json)')
+    parser.add_argument('--api-key')
+    parser.add_argument('--api-url')
+    parser.add_argument('--model')
+    parser.add_argument('--system-prompt')
+    parser.add_argument('--system-prompt-file', help='System prompt file, or - for stdin')
+    parser.add_argument('--prompt')
+    parser.add_argument('--prompt-mode', choices=['describe', 'transcribe'], default='describe')
+    parser.add_argument('--no-clean', action='store_true')
+    parser.add_argument('--request-timeout', type=float, default=60)
+    args = parser.parse_args()
+    system_prompt = args.system_prompt
+    if args.system_prompt_file:
+        try:
+            system_prompt = (sys.stdin.read() if args.system_prompt_file == '-' else
+                             Path(args.system_prompt_file).read_text(encoding='utf-8')).strip()
+        except (OSError, UnicodeError) as exc:
+            outcome = {'schema_version': 1, 'status': 'failed', 'markdown': None,
+                       'errors': [{'code': 'missing_configuration', 'message': str(exc)}],
+                       'manifest': None, 'described_assets': 0, 'described_occurrences': 0}
+            return _write_outcome(args, outcome)
+    outcome = describe_office(
+        args.input, args.output, api_key=args.api_key, api_url=args.api_url,
+        model=args.model, system_prompt=system_prompt, prompt=args.prompt,
+        prompt_mode=args.prompt_mode, clean=not args.no_clean,
+        request_timeout=args.request_timeout)
+    return _write_outcome(args, outcome)
+
+
+def _write_outcome(args, outcome):
+    atomic_write(args.report or Path(str(args.output) + '.result.json'),
+                 json.dumps(outcome, indent=2, ensure_ascii=False).encode('utf-8'))
+    print(json.dumps({'status': outcome['status'], 'errors': outcome['errors']}))
+    return 0 if outcome['status'] == 'success' else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
