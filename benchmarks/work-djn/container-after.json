@@ -1,0 +1,576 @@
+{
+  "revision": "09acbd86b94b8070d171d8de064a0e1ee7cfb705",
+  "python": "3.13.18 (main, Nov 24 2026, 06:03:00) [GCC 14.2.0]",
+  "platform": "Linux-7.0.14-linuxkit-aarch64-with-glibc2.41",
+  "architecture": "aarch64",
+  "concurrent": false,
+  "consumer_baseline_bytes": null,
+  "consumer_note": "No ZAQ application started; cgroup baseline is supervisor/container only.",
+  "source_sha256": {
+    "docx_to_md.py": "c33aa4d6ff48b29bd27cd84521070694ac85404b9876b59330cb992e8bbf6650",
+    "pptx_to_md.py": "62a458cda801d2d8a7bf3e68cad5632fa886c83a3748b98130069361e5dca69d",
+    "docx_images.py": "3121ecc5498af615914a39b08741f5b3c826feacd18842c30efd77c6f55821e1"
+  },
+  "runs": [
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 101.4453125,
+          "elapsed_seconds_including_import": 0.290475792000052,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "distinct-4x4.docx",
+          "fixture_sha256": "3a77488ee574f7e77403138386d5bd93c3e82e5eb9c7fb7aa61c27c3c3117ff3",
+          "input_bytes": 3154427,
+          "output_sha256": "1b8940c545e004eaa48b3281a043a443d0cca306013bc1189a11ff39b8fc8c0a",
+          "output_bytes": 1262
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.36864029199978177,
+      "sampled_process_tree_peak_bytes": 101158912,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": {
+        "memory.current": "9818112",
+        "memory.peak": "9822208",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      },
+      "cgroup_after": {
+        "memory.current": "17375232",
+        "memory.peak": "85999616",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      }
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 91.30859375,
+          "elapsed_seconds_including_import": 0.19914462499991714,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "shared-image-1.docx",
+          "fixture_sha256": "8820c690c1a8c87bc34c57ef3620874fbdf6c8ee25b974f5544f1f0bde541af1",
+          "input_bytes": 789104,
+          "output_sha256": "4cb90f2d9a621d4b40e794206df1ebc0c821f1fe8f2faf733267e407752bbcd3",
+          "output_bytes": 77
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.2732712920001177,
+      "sampled_process_tree_peak_bytes": 95559680,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": {
+        "memory.current": "17252352",
+        "memory.peak": "85999616",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      },
+      "cgroup_after": {
+        "memory.current": "16982016",
+        "memory.peak": "85999616",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      }
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 93.34375,
+          "elapsed_seconds_including_import": 0.22827737599982356,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "shared-image-16.docx",
+          "fixture_sha256": "02432602a55597412f2af186319f610b6e94e7fa8b95ac9cfbf6f9bce79ac547",
+          "input_bytes": 789509,
+          "output_sha256": "1b8940c545e004eaa48b3281a043a443d0cca306013bc1189a11ff39b8fc8c0a",
+          "output_bytes": 1262
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.30420025000012174,
+      "sampled_process_tree_peak_bytes": 98959360,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": {
+        "memory.current": "17375232",
+        "memory.peak": "85999616",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      },
+      "cgroup_after": {
+        "memory.current": "19169280",
+        "memory.peak": "85999616",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      }
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 93.2265625,
+          "elapsed_seconds_including_import": 0.28741441700003634,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "shared-image-32.docx",
+          "fixture_sha256": "e00f88863e04462325d18fec56b979fa8baab28bed1ba85dfb8d62051110be5f",
+          "input_bytes": 789891,
+          "output_sha256": "66093b3ef3e2bed50b62267b7dfaa0266b8c903d0597aa9a1e493d91aab885b4",
+          "output_bytes": 2526
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.36920212499990157,
+      "sampled_process_tree_peak_bytes": 98992128,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": {
+        "memory.current": "18812928",
+        "memory.peak": "85999616",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      },
+      "cgroup_after": {
+        "memory.current": "19951616",
+        "memory.peak": "85999616",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      }
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 95.296875,
+          "elapsed_seconds_including_import": 0.27300116700007493,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "shared-image-64.docx",
+          "fixture_sha256": "fe7847ec72dd13820f63238207eec4011d25edf2a01cb7b8c63e61c3c2956cd0",
+          "input_bytes": 790637,
+          "output_sha256": "40f2b220a5a71b15443393615766d16bd37a4d2ccd14a19622db18218923b819",
+          "output_bytes": 5054
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.36633966699992015,
+      "sampled_process_tree_peak_bytes": 100478976,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": {
+        "memory.current": "19914752",
+        "memory.peak": "85999616",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      },
+      "cgroup_after": {
+        "memory.current": "19660800",
+        "memory.peak": "85999616",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      }
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 99.890625,
+          "elapsed_seconds_including_import": 0.2701135830002386,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "distinct-4x4.pptx",
+          "fixture_sha256": "8a7380104ca843f826c16539ad149462fda370efc039924f8ee32e0922d55ddc",
+          "input_bytes": 3196593,
+          "output_sha256": "5eb3ab2603ae90ba4bcd54f3b9568e131077039575cb0dd0b23ad9495abe3609",
+          "output_bytes": 1461
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.3677797499999542,
+      "sampled_process_tree_peak_bytes": 105828352,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": {
+        "memory.current": "19636224",
+        "memory.peak": "85999616",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      },
+      "cgroup_after": {
+        "memory.current": "22564864",
+        "memory.peak": "91869184",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      }
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 91.29296875,
+          "elapsed_seconds_including_import": 0.22789608399989447,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "shared-image-1.pptx",
+          "fixture_sha256": "bcc417567da2d15713f7725b5850edb3f57354237901e5844a4a8aacaa9d2627",
+          "input_bytes": 816124,
+          "output_sha256": "51366c9acee94a6d2cf948b2ffe297057f2469f82934cb9b1e7a2f82b2409adb",
+          "output_bytes": 89
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.3042046669997944,
+      "sampled_process_tree_peak_bytes": 96542720,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": {
+        "memory.current": "22650880",
+        "memory.peak": "91869184",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      },
+      "cgroup_after": {
+        "memory.current": "25370624",
+        "memory.peak": "91869184",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      }
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 90.87890625,
+          "elapsed_seconds_including_import": 0.19483474999969985,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "shared-image-16.pptx",
+          "fixture_sha256": "b6ecdeba5c73ea356f1ee80fdf3ff113bc649e1ec40e4016d90d240d5ae52671",
+          "input_bytes": 831753,
+          "output_sha256": "5eb3ab2603ae90ba4bcd54f3b9568e131077039575cb0dd0b23ad9495abe3609",
+          "output_bytes": 1461
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.27448408400005064,
+      "sampled_process_tree_peak_bytes": 96227328,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": {
+        "memory.current": "25272320",
+        "memory.peak": "91869184",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      },
+      "cgroup_after": {
+        "memory.current": "25821184",
+        "memory.peak": "91869184",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      }
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 94.10546875,
+          "elapsed_seconds_including_import": 0.2115049160001945,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "shared-image-32.pptx",
+          "fixture_sha256": "549f5c3c734cc8c3cb0f03f65afd2fa4e98c8df0e2b3b6d82ae7c189b5f65cf3",
+          "input_bytes": 848431,
+          "output_sha256": "c1d95e505c9d4601a5a686128e25e3097121da1d9ec5385dc4b9e38b38310abc",
+          "output_bytes": 2933
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.3077818759998081,
+      "sampled_process_tree_peak_bytes": 99815424,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": {
+        "memory.current": "25681920",
+        "memory.peak": "91869184",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      },
+      "cgroup_after": {
+        "memory.current": "25853952",
+        "memory.peak": "96227328",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      }
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 91.92578125,
+          "elapsed_seconds_including_import": 0.21694304099992223,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "shared-image-64.pptx",
+          "fixture_sha256": "303cf0ce838e81bd81a85a09c470be8c49c3e9e4ccfa36bea3d309ff5ea13540",
+          "input_bytes": 881764,
+          "output_sha256": "13fa6a64cfdd7b5db5163149f1ab49f3482658ec10b901e933bdfc99f6be2e12",
+          "output_bytes": 5877
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.3059979579998071,
+      "sampled_process_tree_peak_bytes": 97497088,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": {
+        "memory.current": "25743360",
+        "memory.peak": "96227328",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      },
+      "cgroup_after": {
+        "memory.current": "26882048",
+        "memory.peak": "96227328",
+        "memory.max": "1499996160",
+        "memory.swap.max": "0",
+        "memory.events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0,
+          "sock_throttled": 0
+        }
+      }
+    }
+  ]
+}
