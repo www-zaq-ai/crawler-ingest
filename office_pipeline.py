@@ -189,22 +189,39 @@ def _failed_outcome(code, message):
             'described_assets': 0, 'described_occurrences': 0}
 
 
-def _folder_description_paths(files, input_folder, output_folder, report_folder):
-    """Keep per-document Markdown/reports distinct when input stems collide."""
+def _folder_office_paths(files, input_folder, output_folder, report_folder=None,
+                         *, describe_images=False, images_dir=None):
+    """Allocate the whole batch before writes, preserving ordinary names.
+
+    Reserve noncolliding stem names first, then use full names for collisions.
+    A monotonically increasing suffix resolves collisions with those reserved
+    names. Resolved filesystem aliases are rejected by the shared preflight.
+    Legacy mode deliberately does not use this allocator.
+    """
     relatives = {path: path.relative_to(input_folder).with_suffix('.md') for path in files}
-    while True:
-        counts = Counter(relatives.values())
-        collisions = [path for path, relative in relatives.items() if counts[relative] > 1]
-        if not collisions:
-            break
-        for path in collisions:
-            relatives[path] = Path(str(path.relative_to(input_folder)) + '.md')
-    paths = {}
+    counts = Counter(relatives.values())
+    reserved = {relative for relative in relatives.values() if counts[relative] == 1}
+    for path in sorted(files):
+        if counts[relatives[path]] == 1:
+            continue
+        full = path.relative_to(input_folder)
+        candidate = Path(str(full) + '.md')
+        number = 2
+        while candidate in reserved:
+            candidate = Path(str(full) + f'.{number}.md')
+            number += 1
+        relatives[path] = candidate
+        reserved.add(candidate)
+    paths, artifacts = {}, []
+    suffix = '.result.json' if describe_images else '.images.json'
     for path, relative in relatives.items():
         output = Path(output_folder) / relative
-        report = (Path(report_folder) / (str(relative) + '.result.json')
-                  if report_folder is not None else Path(str(output) + '.result.json'))
-        paths[path] = (output, report)
+        sidecar = (Path(report_folder) / (str(relative) + suffix)
+                   if describe_images and report_folder is not None
+                   else Path(str(output) + suffix))
+        paths[path] = (output, sidecar)
+        artifacts.extend((output, sidecar))
+    validate_artifact_paths(files, artifacts, images_dir=images_dir)
     return paths
 
 

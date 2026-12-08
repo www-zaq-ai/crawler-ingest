@@ -432,3 +432,63 @@ def test_folder_api_rejects_invalid_options(converter, tmp_path, options):
     with pytest.raises(ValueError):
         converter.process_folder(tmp_path, tmp_path / 'out', **options)
     assert not (tmp_path / 'out').exists()
+
+
+@pytest.mark.parametrize('describe', [False, True])
+@pytest.mark.parametrize('custom_reports', [False, True])
+def test_spreadsheet_batch_allocation_handles_nested_and_fallback_collisions(
+        tmp_path, vision, describe, custom_reports):
+    import xlsx_to_md
+    inputs = tmp_path / 'input'
+    (inputs / 'nested').mkdir(parents=True)
+    # same.csv.csv reserves same.csv.md, which is also the first fallback for same.csv.
+    for relative in ('same.csv', 'same.csv.csv', 'nested/plain.csv', 'nested/same.csv'):
+        (inputs / relative).write_text('Item,Count\nKeep,2\n')
+    shutil.copyfile(source(xlsx_to_md), inputs / 'same.xlsx')
+    shutil.copyfile(source(xlsx_to_md), inputs / 'nested/same.xlsx')
+    outputs, reports, assets = tmp_path / 'out', tmp_path / 'reports', tmp_path / 'assets'
+    options = ({'describe_images': True, 'api_key': 'stub-key',
+                'report_folder': reports if custom_reports else None}
+               if describe else {'images_dir': assets})
+    files = sorted(inputs.rglob('*.*'))
+    allocated = office_pipeline._folder_office_paths(files, inputs, outputs,
+        reports if custom_reports else None, describe_images=describe)
+    assert allocated == office_pipeline._folder_office_paths(list(reversed(files)), inputs,
+        outputs, reports if custom_reports else None, describe_images=describe)
+    assert xlsx_to_md.process_folder(inputs, outputs, True, **options) == {
+        'total': 6, 'success': 6, 'failed': 0}
+    assert {p.relative_to(outputs).as_posix() for p in outputs.rglob('*.md')} == {
+        'same.csv.2.md', 'same.xlsx.md', 'same.csv.md',
+        'nested/plain.md', 'nested/same.csv.md', 'nested/same.xlsx.md'}
+    for input_path, (output, sidecar) in allocated.items():
+        outcome = json.loads(sidecar.read_text())
+        assert outcome['status'] == 'success'
+        if describe:
+            assert outcome['markdown'] == output.read_text()
+        else:
+            assert outcome['source_format'] == input_path.suffix[1:]
+            assert bool(outcome['occurrences']) == (input_path.suffix == '.xlsx')
+    assert len({p for pair in allocated.values() for p in pair}) == 12
+
+
+@pytest.mark.parametrize('alias', ['output', 'sidecar', 'sibling_source'])
+def test_batch_preflight_rejects_resolved_aliases_before_any_writes(tmp_path, alias):
+    import xlsx_to_md
+    inputs, outputs = tmp_path / 'in', tmp_path / 'out'
+    inputs.mkdir()
+    outputs.mkdir()
+    for name in ('one.csv', 'two.csv'):
+        (inputs / name).write_text('a,b\n1,2\n')
+    protected = inputs / 'two.csv' if alias == 'sibling_source' else outputs / 'one.md'
+    if alias != 'sibling_source':
+        protected.write_text('keep')
+    link = outputs / ('two.md.images.json' if alias == 'sidecar' else 'two.md')
+    link.symlink_to(protected)
+    before = {p: p.read_bytes() for p in inputs.iterdir()}
+    with pytest.raises(ValueError, match='artifact paths'):
+        xlsx_to_md.process_folder(inputs, outputs, images_dir=tmp_path / 'assets')
+    assert not (tmp_path / 'assets').exists()
+    assert all(p.read_bytes() == data for p, data in before.items())
+    if alias != 'sibling_source':
+        assert protected.read_text() == 'keep'
+    assert not (outputs / 'one.md.images.json').exists()

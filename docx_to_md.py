@@ -84,10 +84,11 @@ def process_folder(
         print(f"No .docx files found in {input_folder}")
         return {"total": 0, "success": 0, "failed": 0}
 
-    description_paths = {}
-    if describe_images:
-        from office_pipeline import _folder_description_paths
-        description_paths = _folder_description_paths(docx_files, input_folder, output_folder, report_folder)
+    office_paths = {}
+    if describe_images or images_dir is not None:
+        from office_pipeline import _folder_office_paths
+        office_paths = _folder_office_paths(docx_files, input_folder, output_folder,
+            report_folder, describe_images=describe_images, images_dir=images_dir)
     success, failed = 0, 0
 
     for docx_path in docx_files:
@@ -95,9 +96,10 @@ def process_folder(
         out_path = (output_folder / relative).with_suffix(".md")
 
         options = dict(description_options) if describe_images else {}
-        if describe_images:
-            options['describe_images'] = True
-            out_path, options['report'] = description_paths[docx_path]
+        if office_paths:
+            out_path, sidecar = office_paths[docx_path]
+            if describe_images:
+                options.update(describe_images=True, report=sidecar)
         if convert_file(docx_path, out_path, quiet, images_dir=images_dir, **options):
             success += 1
         else:
