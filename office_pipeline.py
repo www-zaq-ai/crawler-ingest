@@ -331,27 +331,12 @@ def main():
     parser.add_argument('--no-clean', action='store_true')
     parser.add_argument('--request-timeout', type=float, default=60)
     args = parser.parse_args()
-    system_prompt = args.system_prompt
-    if args.system_prompt_file:
-        try:
-            system_prompt = (sys.stdin.read() if args.system_prompt_file == '-' else
-                             Path(args.system_prompt_file).read_text(encoding='utf-8')).strip()
-        except (OSError, UnicodeError) as exc:
-            outcome = {'schema_version': 1, 'status': 'failed', 'markdown': None,
-                       'errors': [{'code': 'missing_configuration', 'message': str(exc)}],
-                       'manifest': None, 'described_assets': 0, 'described_occurrences': 0}
-            return _write_outcome(args, outcome)
-    outcome = describe_office(
-        args.input, args.output, api_key=args.api_key, api_url=args.api_url,
-        model=args.model, system_prompt=system_prompt, prompt=args.prompt,
+    outcome = _describe_and_publish(
+        args.input, args.output, report=args.report, api_key=args.api_key,
+        api_url=args.api_url, model=args.model, system_prompt=args.system_prompt,
+        system_prompt_file=args.system_prompt_file, prompt=args.prompt,
         prompt_mode=args.prompt_mode, clean=not args.no_clean,
         request_timeout=args.request_timeout)
-    return _write_outcome(args, outcome)
-
-
-def _write_outcome(args, outcome):
-    atomic_write(args.report or Path(str(args.output) + '.result.json'),
-                 json.dumps(outcome, indent=2, ensure_ascii=False).encode('utf-8'))
     print(json.dumps({'status': outcome['status'], 'errors': outcome['errors']}))
     return 0 if outcome['status'] == 'success' else 1
 

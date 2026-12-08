@@ -192,6 +192,8 @@ custom single-file report or `--report-folder` for folder reports. Partial or
 failed descriptions exit nonzero and do not replace final Markdown.
 Run a converter with `--help` for vision configuration, prompt and timeout options.
 Existing converter invocations retain their behavior.
+The compatibility CLI `python office_pipeline.py input.docx --output final.md`
+also uses guarded publication and prints a JSON status/error summary.
 
 A description report with `status: success` certifies the published Markdown.
 Publication stages both artifacts, installs a failed `publication_incomplete`

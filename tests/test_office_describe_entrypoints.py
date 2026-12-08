@@ -621,3 +621,92 @@ office_pipeline._describe_and_publish(source, output, report=report)
     assert office_pipeline._describe_and_publish(local, output, report=report)['status'] == 'success'
     assert json.loads(report.read_text())['markdown'] == output.read_text()
     assert all(path.exists() for path in leftovers)
+
+
+@pytest.mark.parametrize('collision', ['report_source', 'report_output', 'output_source'])
+@pytest.mark.parametrize('alias', ['exact', 'relative', 'symlink', 'hardlink'])
+@pytest.mark.parametrize('failure', ['configuration', 'conversion', 'prompt_file'])
+def test_standalone_cli_rejects_aliases_before_prompt_reads_or_failure_reports(
+        tmp_path, monkeypatch, vision, collision, alias, failure, capsys):
+    local = tmp_path / 'source.docx'
+    if failure == 'conversion':
+        local.write_bytes(b'broken Office package')
+    else:
+        shutil.copyfile(MATERIAL / 'embedded-images.docx', local)
+    before = local.read_bytes()
+    output = tmp_path / 'out.md'
+    output.write_text('previous Markdown')
+    report = tmp_path / 'report.json'
+    protected = output if collision == 'report_output' else local
+    destination = protected
+    if alias == 'relative':
+        monkeypatch.chdir(tmp_path)
+        destination = Path(protected.name)
+    elif alias in {'symlink', 'hardlink'}:
+        destination = tmp_path / 'alias'
+        if alias == 'symlink':
+            destination.symlink_to(protected)
+        else:
+            destination.hardlink_to(protected)
+    if collision.startswith('report_'):
+        report = destination
+    else:
+        output = destination
+    class Unreadable:
+        def read(self, *args):
+            pytest.fail('Unsafe destinations must be rejected before prompt reads')
+    monkeypatch.setattr('sys.stdin', Unreadable())
+    prompt_file = tmp_path / 'missing.txt' if failure == 'prompt_file' else '-'
+    monkeypatch.setattr('sys.argv', ['office_pipeline.py', str(local), '--output', str(output),
+        '--report', str(report), '--system-prompt-file', str(prompt_file)])
+    assert office_pipeline.main() == 1
+    summary = json.loads(capsys.readouterr().out)
+    assert summary['status'] == 'failed' and summary['errors'][0]['code'] == 'invalid_paths'
+    assert local.read_bytes() == before
+    if collision != 'output_source':
+        assert output.read_text() == 'previous Markdown'
+    else:
+        assert not report.exists()
+    assert vision['calls'] == vision['configs'] == []
+
+
+def test_standalone_cli_success_uses_shared_publisher_and_preserves_options(
+        converter, tmp_path, monkeypatch, vision, capsys):
+    output, report = tmp_path / 'out.md', tmp_path / 'reports/result.json'
+    prompt_file = tmp_path / 'system.txt'
+    prompt_file.write_text(' Standalone system prompt\n')
+    publish = office_pipeline._publish_description
+    destinations = []
+    def observed_publish(out, sidecar, outcome):
+        destinations.append((out, sidecar))
+        return publish(out, sidecar, outcome)
+    monkeypatch.setattr(office_pipeline, '_publish_description', observed_publish)
+    monkeypatch.setattr('sys.argv', ['office_pipeline.py', str(source(converter)),
+        '--output', str(output), '--report', str(report), '--api-key', 'stub-key',
+        '--api-url', 'https://vision.example/v1', '--model', 'test-model',
+        '--system-prompt-file', str(prompt_file), '--prompt', 'Custom request',
+        '--prompt-mode', 'transcribe', '--request-timeout', '2.5', '--no-clean'])
+    assert office_pipeline.main() == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {'status': 'success', 'errors': []}
+    check_success(output, report, converter)
+    assert destinations == [(output, report)]
+    assert vision['configs'][0]['system_prompt'] == 'Standalone system prompt'
+    assert vision['configs'][0]['request_timeout'] == 2.5
+    assert all(c['prompt'] == 'Custom request' and c['clean'] is False for c in vision['calls'])
+
+
+def test_standalone_cli_subprocess_alias_rejection_preserves_bytes(tmp_path):
+    import subprocess
+    import sys
+    local = tmp_path / 'source.docx'
+    local.write_bytes(b'invalid Office input must survive')
+    output = tmp_path / 'out.md'
+    output.write_text('previous Markdown')
+    completed = subprocess.run([sys.executable, str(ROOT / 'office_pipeline.py'), str(local),
+        '--output', str(output), '--report', str(local),
+        '--system-prompt-file', str(tmp_path / 'missing.txt')],
+        capture_output=True, text=True, timeout=30)
+    assert completed.returncode == 1
+    assert json.loads(completed.stdout)['errors'][0]['code'] == 'invalid_paths'
+    assert local.read_bytes() == b'invalid Office input must survive'
+    assert output.read_text() == 'previous Markdown'
