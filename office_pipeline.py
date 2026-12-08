@@ -15,6 +15,7 @@ import tempfile
 from inject_descriptions import inject_descriptions
 from markdown_images import iter_images
 from office_images import atomic_write, extract_office
+from office_paths import validate_artifact_paths
 
 
 def describe_office(source, output=None, *, processor=None, api_key=None,
@@ -34,6 +35,8 @@ def describe_office(source, output=None, *, processor=None, api_key=None,
               'errors': [], 'manifest': None, 'described_assets': 0,
               'described_occurrences': 0}
     try:
+        if output is not None:
+            validate_artifact_paths([source], [output])
         if not math.isfinite(request_timeout) or request_timeout <= 0:
             raise ValueError('request_timeout must be finite and positive')
         if prompt_mode not in {'describe', 'transcribe'}:
@@ -175,15 +178,14 @@ def _convert_described_file(source, output, quiet=False, *, images_dir=None,
     """Adapt the internal outcome to converter booleans and durable reports."""
     source, output = Path(source), Path(output)
     report = Path(report) if report is not None else Path(str(output) + '.result.json')
-    # A report must never replace the input or the requested Markdown.
-    if report.resolve() in {source.resolve(), output.resolve()}:
-        print('Description report must differ from input and output paths', file=sys.stderr)
+    try:
+        validate_artifact_paths([source], [output, report])
+    except (OSError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
         return False
     try:
         if images_dir is not None:
             raise ValueError('describe_images cannot be combined with images_dir')
-        if output.resolve() == source.resolve():
-            raise ValueError('Description output must differ from the input path')
         if system_prompt_file is not None:
             try:
                 options['system_prompt'] = (sys.stdin.read() if str(system_prompt_file) == '-' else

@@ -22,6 +22,7 @@ from zipfile import ZipFile, is_zipfile
 from PIL import Image, UnidentifiedImageError
 
 from markdown_images import escape_text, iter_images
+from office_paths import validate_artifact_paths
 
 R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 A = 'http://schemas.openxmlformats.org/drawingml/2006/main'
@@ -380,8 +381,15 @@ def extract_office(source, output, images_dir, converter=None):
     Partial/fatal failures are explicit in the manifest; no asset is deleted.
     Caller output paths must be distinct for simultaneous conversions.
     """
-    from markitdown import MarkItDown
     extraction = Extraction(source, output, images_dir)
+    try:
+        validate_artifact_paths([source], [output, manifest_path(output)], images_dir=images_dir)
+    except (OSError, ValueError) as exc:
+        # Invalid destinations must not reach even the failure-manifest writer.
+        extraction.manifest.update(status='failed')
+        extraction.manifest['errors'].append({'code': 'invalid_paths', 'message': str(exc)})
+        return extraction.manifest
+    from markitdown import MarkItDown
     try:
         extraction.directory.mkdir(parents=True, exist_ok=True)
         converter = converter or MarkItDown()

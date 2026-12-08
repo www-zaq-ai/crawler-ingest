@@ -323,3 +323,66 @@ def test_publication_failure_never_claims_success(tmp_path, monkeypatch, vision,
         outcome = json.loads(report.read_text())
         assert outcome['status'] == 'failed' and outcome['errors'][-1]['code'] == 'output_error'
     assert not list(temporary.iterdir())
+
+
+@pytest.mark.parametrize('describe', [False, True])
+@pytest.mark.parametrize('alias', ['exact', 'relative', 'symlink', 'hardlink'])
+def test_converter_rejects_source_output_alias_before_side_effects(
+        converter, tmp_path, monkeypatch, vision, describe, alias):
+    original = source(converter)
+    local = tmp_path / original.name
+    shutil.copyfile(original, local)
+    before = local.read_bytes()
+    output = local
+    if alias == 'relative':
+        monkeypatch.chdir(tmp_path)
+        output = Path('.') / local.name
+    elif alias == 'symlink':
+        output = tmp_path / 'alias.md'
+        output.symlink_to(local)
+    elif alias == 'hardlink':
+        output = tmp_path / 'alias.md'
+        output.hardlink_to(local)
+    assets = tmp_path / 'assets'
+    assert converter.convert_file(local, output, True,
+        None if describe else assets, describe_images=describe,
+        **({'api_key': 'stub-key'} if describe else {})) is False
+    assert local.read_bytes() == before
+    assert not assets.exists()
+    assert not Path(str(output) + '.images.json').exists()
+    assert not Path(str(output) + '.result.json').exists()
+    assert vision['calls'] == vision['configs'] == []
+
+
+@pytest.mark.parametrize('sidecar', ['manifest_source', 'manifest_output', 'report_source', 'report_output'])
+def test_sidecar_alias_rejection_cannot_write_failure_report(
+        converter, tmp_path, vision, sidecar):
+    original = source(converter)
+    local = tmp_path / original.name
+    shutil.copyfile(original, local)
+    before = local.read_bytes()
+    output = tmp_path / 'out.md'
+    output.write_text('keep Markdown')
+    describe = sidecar.startswith('report')
+    side = Path(str(output) + ('.result.json' if describe else '.images.json'))
+    side.symlink_to(local if sidecar.endswith('source') else output)
+    assert converter.convert_file(local, output, True,
+        None if describe else tmp_path / 'assets', describe_images=describe) is False
+    assert local.read_bytes() == before and output.read_text() == 'keep Markdown'
+    assert side.is_symlink() and not (tmp_path / 'assets').exists()
+    assert vision['configs'] == []
+
+
+def test_direct_office_helpers_protect_source_and_sidecars(tmp_path):
+    from office_images import extract_office
+    original = MATERIAL / 'embedded-images.docx'
+    local = tmp_path / original.name
+    shutil.copyfile(original, local)
+    before = local.read_bytes()
+    assets = tmp_path / 'assets'
+    assert extract_office(local, local, assets)['status'] == 'failed'
+    assert office_pipeline.describe_office(local, local, temp_parent=tmp_path)['status'] == 'failed'
+    output = tmp_path / 'out.md'
+    Path(str(output) + '.images.json').symlink_to(local)
+    assert extract_office(local, output, assets)['errors'][0]['code'] == 'invalid_paths'
+    assert local.read_bytes() == before and not assets.exists() and not output.exists()
