@@ -48,12 +48,14 @@ def expected_lines(sheets, rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--fixtures-dir", type=Path, required=True)
+    artifacts = ROOT / ".benchmark-results/work-hb3"
+    parser.add_argument("--fixtures-dir", type=Path, default=artifacts / "scaling-fixtures")
     parser.add_argument("--module-dir", type=Path, default=ROOT)
     parser.add_argument("--revision", help="Revision of an extracted baseline module")
-    parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--report", type=Path, default=artifacts / "scaling.json")
     args = parser.parse_args()
     args.fixtures_dir.mkdir(parents=True, exist_ok=True)
+    args.report.parent.mkdir(parents=True, exist_ok=True)
     report = {"revision": args.revision or subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True,
     ).strip(), "source_sha256": {path.name: hashlib.sha256(path.read_bytes()).hexdigest()

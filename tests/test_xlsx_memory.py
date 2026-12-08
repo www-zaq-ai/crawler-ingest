@@ -67,6 +67,9 @@ def test_xlsx_peak_rss(tmp_path):
         "revision": subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True,
         ).strip(),
+        "source_sha256": {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+                          for name in ("xlsx_to_md.py", "xlsx_tables.py")
+                          if (ROOT / name).exists()},
         "fixture_sha256": hashlib.sha256(FIXTURE.read_bytes()).hexdigest(),
         "input_bytes": FIXTURE.stat().st_size,
         "output_bytes": output.stat().st_size,
@@ -75,8 +78,11 @@ def test_xlsx_peak_rss(tmp_path):
     # Save evidence even if the requested threshold fails.
     evidence = json.dumps(report, indent=2) + "\n"
     print(evidence)
-    if report_path := os.environ.get("XLSX_MEMORY_REPORT"):
-        Path(report_path).write_text(evidence, encoding="utf-8")
+    report_path = Path(os.environ.get(
+        "XLSX_MEMORY_REPORT", ROOT / ".benchmark-results/work-hb3" / f"{mode}.json",
+    ))
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(evidence, encoding="utf-8")
 
     # Prevent an empty, truncated, or dropped-row output from satisfying the target.
     lines = output.read_text(encoding="utf-8").splitlines()

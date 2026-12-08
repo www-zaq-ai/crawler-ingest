@@ -4,6 +4,7 @@ Mount the repo read-only at /source; pass the measured implementation revision
 as argv[1]. No consumer application or provider is started by this experiment.
 """
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -42,6 +43,10 @@ def events():
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("revision")
+    parser.add_argument("--report", type=Path, default=Path("/results/container.json"))
+    args = parser.parse_args()
     baseline = cgroup_number("memory.current")
     before = events()
     with TemporaryDirectory() as directory:
@@ -66,7 +71,7 @@ def main():
         import importlib.metadata
         import platform
         report = {
-            "revision": sys.argv[1],
+            "revision": args.revision,
             "source_sha256": {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
                               for name in ("xlsx_to_md.py", "xlsx_tables.py")},
             "python": sys.version, "platform": platform.platform(),
@@ -85,7 +90,10 @@ def main():
         }
         assert after.get("oom_kill", 0) == before.get("oom_kill", 0)
         assert peak < report["memory_limit_bytes"]
-        print(json.dumps(report, indent=2))
+        evidence = json.dumps(report, indent=2) + "\n"
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(evidence, encoding="utf-8")
+        print(evidence)
 
 
 if __name__ == "__main__":
