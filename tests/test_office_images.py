@@ -819,3 +819,51 @@ def test_marker_scan_input_volume_is_linear_and_docx_skips_scan(
     else:
         assert volumes == matched == []
         assert all('slide' not in o for o in manifest['occurrences'])
+
+
+def test_zip_rewrite_preserves_order_metadata_and_skips_replaced_reads(monkeypatch):
+    from zipfile import ZipInfo, ZIP_DEFLATED
+    from office_images import _rewrite_zip
+    source_buffer = BytesIO()
+    names = ['unchanged.xml', 'replaced.xml', 'empty.bin']
+    with ZipFile(source_buffer, 'w') as package:
+        for index, name in enumerate(names):
+            entry = ZipInfo(name, (2020, 1, 2, 3, 4, 6))
+            entry.compress_type = ZIP_DEFLATED
+            entry.create_system = 3
+            entry.external_attr = 0o100640 << 16
+            entry.internal_attr = 1
+            entry.comment = f'entry {index}'.encode()
+            entry.extra = b'\xfe\xca\x02\x00ok'
+            package.writestr(entry, f'original {index}'.encode())
+    before = source_buffer.getvalue()
+    fields = ['date_time', 'compress_type', 'create_system', 'external_attr',
+              'internal_attr', 'comment', 'extra']
+    with ZipFile(source_buffer) as package:
+        metadata = {info.filename: [getattr(info, f) for f in fields] for info in package.infolist()}
+        read, reads = package.read, []
+        def guarded_read(name, *args, **kwargs):
+            reads.append(name)
+            assert name == 'unchanged.xml', 'A replaced member must not be decompressed'
+            return read(name, *args, **kwargs)
+        monkeypatch.setattr(package, 'read', guarded_read)
+        rewritten = _rewrite_zip(package, {'replaced.xml': b'new contents', 'empty.bin': b''})
+    assert reads == ['unchanged.xml']
+    assert rewritten.seekable() and rewritten.tell() == 0
+    with ZipFile(rewritten) as package:
+        assert package.namelist() == names
+        assert [package.read(name) for name in names] == [b'original 0', b'new contents', b'']
+        assert {info.filename: [getattr(info, f) for f in fields]
+                for info in package.infolist()} == metadata
+    assert source_buffer.getvalue() == before
+
+
+def test_shared_content_type_maps_retain_overrides_and_extension_defaults():
+    from office_images import _content_type_maps
+    root = ET.fromstring('''<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+        <Default Extension="png" ContentType="image/png"/>
+        <Default Extension="bin" ContentType="application/octet-stream"/>
+        <Override PartName="/ppt/media/image1.bin" ContentType="image/svg+xml"/>
+    </Types>''')
+    assert _content_type_maps(root) == ({'png': 'image/png', 'bin': 'application/octet-stream'},
+        {'ppt/media/image1.bin': 'image/svg+xml'})

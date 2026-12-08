@@ -208,6 +208,25 @@ class Extraction:
         return self.manifest
 
 
+def _rewrite_zip(package, replacements):
+    """Copy an open package in entry order without reading replaced members."""
+    buffer = BytesIO()
+    with ZipFile(buffer, 'w') as copy:
+        for item in package.infolist():
+            data = (replacements[item.filename] if item.filename in replacements
+                    else package.read(item.filename))
+            copy.writestr(item, data)
+    buffer.seek(0)
+    return buffer
+
+
+def _content_type_maps(root):
+    """Return OOXML defaults and overrides; callers own MIME fallbacks/edits."""
+    defaults = {n.get('Extension'): n.get('ContentType') for n in root if n.tag.endswith('Default')}
+    overrides = {n.get('PartName').lstrip('/'): n.get('ContentType') for n in root if n.tag.endswith('Override')}
+    return defaults, overrides
+
+
 def _safe_labels(source, extension):
     """Protect the Markdown boundary from MarkItDown's unescaped image alt text.
 
@@ -239,11 +258,7 @@ def _safe_labels(source, extension):
                 labels[token] = alt
                 node.set('descr', token)
             replacements[name] = etree.tostring(root)
-        buffer = BytesIO()
-        with ZipFile(buffer, 'w') as copy:
-            for item in package.infolist():
-                copy.writestr(item, replacements.get(item.filename, package.read(item.filename)))
-        buffer.seek(0)
+        buffer = _rewrite_zip(package, replacements)
     return buffer, labels
 
 
@@ -259,8 +274,7 @@ def _pptx_input(path):
     replacements, originals = {}, {}
     with ZipFile(path) as package:
         types = ET.fromstring(package.read('[Content_Types].xml'))
-        defaults = {n.get('Extension'): n.get('ContentType') for n in types if n.tag.endswith('Default')}
-        overrides = {n.get('PartName').lstrip('/'): n.get('ContentType') for n in types if n.tag.endswith('Override')}
+        defaults, overrides = _content_type_maps(types)
         image_parts = set()
         for slide in package.namelist():
             if slide.startswith('ppt/slides/slide') and slide.endswith('.xml'):
@@ -291,11 +305,7 @@ def _pptx_input(path):
                 replacements['[Content_Types].xml'] = ET.tostring(types)
         if not replacements:
             return None, {}
-        buffer = BytesIO()
-        with ZipFile(buffer, 'w') as copy:
-            for item in package.infolist():
-                copy.writestr(item, replacements.get(item.filename, package.read(item.filename)))
-        buffer.seek(0)
+        buffer = _rewrite_zip(package, replacements)
         return buffer, originals
 
 
@@ -326,8 +336,7 @@ def _xlsx(extraction, source, converter):
         rels = _relationships(package, workbook, 'worksheet')
         chartsheets = _relationships(package, workbook, 'chartsheet')
         content_types = ET.fromstring(package.read('[Content_Types].xml'))
-        defaults = {n.get('Extension'): n.get('ContentType') for n in content_types if n.tag.endswith('Default')}
-        overrides = {n.get('PartName').lstrip('/'): n.get('ContentType') for n in content_types if n.tag.endswith('Override')}
+        defaults, overrides = _content_type_maps(content_types)
         for sheet_index, sheet in enumerate(ET.fromstring(package.read(workbook)).find(f'{{{S}}}sheets'), 1):
             relationship_id = sheet.get(f'{{{R}}}id')
             if relationship_id in chartsheets:
