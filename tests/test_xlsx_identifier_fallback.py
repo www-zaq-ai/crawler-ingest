@@ -1,0 +1,123 @@
+"""Ordered inference contracts captured from the actual 2ab0d8d converter.
+
+These expectations are independent of the streaming implementation. Each case
+publishes a real workbook, including a successful sibling worksheet.
+"""
+
+from openpyxl import Workbook
+import pytest
+
+import xlsx_to_md
+
+
+POSITIVE = "18446744073709551616"
+NEGATIVE = "-9223372036854775809"
+
+
+def assert_published(tmp_path, values, cells):
+    source = tmp_path / "identifiers.xlsx"
+    output = source.with_suffix(".md")
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Identifiers"
+    sheet.append(["identifier", "keep"])
+    for value in values:
+        sheet.append([value, 1])  # Keep missing cells, including trailing ones.
+    sibling = book.create_sheet("Control")
+    sibling.append(["value"])
+    sibling.append([7])
+    book.save(source)
+    book.close()
+    output.write_bytes(b"previous output")
+
+    assert xlsx_to_md.convert_file(source, output, quiet=True)
+    assert output.read_bytes() == (
+        "## Identifiers\n| identifier | keep |\n| --- | --- |\n"
+        + "\n".join(f"| {cell} | 1 |" for cell in cells)
+        + "\n\n## Control\n| value |\n| --- |\n| 7 |"
+    ).encode("utf-8")
+    assert {p.name for p in tmp_path.iterdir()} == {source.name, output.name}
+
+
+@pytest.mark.parametrize("boundary", [POSITIVE, NEGATIVE])
+@pytest.mark.parametrize("values,cells", [
+    ([True, "001", "1", "BOUND"], ["True", "001", "1", "BOUND"]),
+    ([True, "BOUND", "001", "1"], ["True", "BOUND", "001", "1"]),
+    ([False, "000", "0", "BOUND"], ["False", "000", "0", "BOUND"]),
+    ([True, 1, "001", "BOUND"], ["True", "1", "001", "BOUND"]),
+    ([False, 0, "001", "BOUND"], ["False", "0", "001", "BOUND"]),
+    (["001", True, "1", "BOUND"], ["1", "None", "1", "BOUND"]),
+    (["BOUND", "001", True], ["BOUND", "1", "None"]),
+    (["001", "BOUND", False], ["1", "BOUND", "None"]),
+    ([1, True, "001", "BOUND"], ["1", "None", "1", "BOUND"]),
+    ([0, False, "001", "BOUND"], ["0", "None", "1", "BOUND"]),
+    (["001", "BOUND", "1"], ["1", "BOUND", "1"]),
+])
+def test_ordered_integer_overflow(tmp_path, boundary, values, cells):
+    assert_published(tmp_path,
+                     [boundary if v == "BOUND" else v for v in values],
+                     [boundary if v == "BOUND" else v for v in cells])
+
+
+@pytest.mark.parametrize("boundary,rendered", [
+    (POSITIVE, "1.844674e+19"), (NEGATIVE, "-9.223372e+18"),
+])
+@pytest.mark.parametrize("values,cells", [
+    ([True, "001", "BOUND", None], ["1.000000e+00", "1.000000e+00", "FLOAT", "NaN"]),
+    ([None, True, "001", "BOUND"], ["NaN", "1.000000e+00", "1.000000e+00", "FLOAT"]),
+    (["001", None, True, "BOUND"], ["1.000000e+00", "NaN", "1.000000e+00", "FLOAT"]),
+    ([True, "001", "BOUND", "NA"], ["1.000000e+00", "1.000000e+00", "FLOAT", "NaN"]),
+    ([True, "001", "BOUND", "1.5"], ["1.000000e+00", "1.000000e+00", "FLOAT", "1.500000e+00"]),
+    (["1.5", "BOUND", True, "001"], ["1.500000e+00", "FLOAT", "1.000000e+00", "1.000000e+00"]),
+])
+def test_overflow_with_float_inference(tmp_path, boundary, rendered, values, cells):
+    assert_published(tmp_path,
+                     [boundary if v == "BOUND" else v for v in values],
+                     [rendered if v == "FLOAT" else v for v in cells])
+
+
+@pytest.mark.parametrize("values,cells", [
+    ([True, "001", "9223372036854775807"], ["1", "1", "9223372036854775807"]),
+    ([True, "001", "9223372036854775808"], ["1", "1", "9223372036854775808"]),
+    ([True, "001", "-9223372036854775808"], ["1", "1", "-9223372036854775808"]),
+    ([True, "001", "1"], ["1", "1", "1"]),
+    (["001", True, "1"], ["1", "1", "1"]),
+    (["-0", "1.5"], ["-0.0", "1.5"]),
+    (["1.5", "-0"], ["1.5", "-0.0"]),
+    (["-0", None], ["-0.0", "NaN"]),
+    ([None, "-0", "1.5"], ["NaN", "-0.0", "1.5"]),
+    (["-0", "1.5", "NA"], ["-0.0", "1.5", "NaN"]),
+    (["-0", "1", None], ["-0.0", "1.0", "NaN"]),
+    (["-0", "1"], ["0", "1"]),
+    (["-00", "+0", "001"], ["0", "0", "1"]),
+    (["-00", "1.5"], ["-0.0", "1.5"]),
+    (["-0", "1e-8"], ["-0.000000e+00", "1.000000e-08"]),
+    (["-0", "text"], ["-0", "text"]),
+    (["-0", "18446744073709551615", None], ["-0", "18446744073709551615", ""]),
+])
+def test_range_and_signed_zero_controls(tmp_path, values, cells):
+    assert_published(tmp_path, values, cells)
+
+
+@pytest.mark.parametrize("values,cells", [
+    ([True, "TRUE", True], ["True", "TRUE", "True"]),
+    ([False, "FALSE", False], ["False", "FALSE", "False"]),
+    ([True, "TRUE", False], ["True", "TRUE", "False"]),
+    ([False, "TRUE", True], ["False", "TRUE", "True"]),
+    ([True, "TRUE", None], ["True", "TRUE", "NaN"]),
+    ([False, "TRUE", "NA"], ["False", "TRUE", "NaN"]),
+    ([True, "#N/A", "TRUE"], ["True", "NaN", "TRUE"]),
+    (["TRUE", True, 1], ["True", "True", "True"]),
+    (["FALSE", False, 0], ["False", "False", "False"]),
+    (["TRUE", False, 0], ["True", "False", "False"]),
+    (["TRUE", 1, True], ["TRUE", "1", "1"]),
+    (["FALSE", 0, False], ["FALSE", "0", "0"]),
+    ([None, True, "TRUE"], ["NaN", "True", "True"]),
+    (["NA", False, "FALSE"], ["NaN", "False", "False"]),
+    ([True, 1, False], ["1", "1", "0"]),
+    ([False, 0, True], ["0", "0", "1"]),
+    ([True, None, False], ["1.0", "NaN", "0.0"]),
+    ([True, False, True], ["True", "False", "True"]),
+])
+def test_boolean_retry_and_equal_integer_objects(tmp_path, values, cells):
+    assert_published(tmp_path, values, cells)

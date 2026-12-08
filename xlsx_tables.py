@@ -70,6 +70,8 @@ class _Column:
     floating: bool = False
     signed: bool = False
     unsigned: bool = False
+    overflow: bool = False
+    first_boolean: bool = False
     decimals: int = 1
     whole_width: int = 0
     small: bool = False
@@ -77,7 +79,9 @@ class _Column:
     zero: object = None
     one: object = None
 
-    def observe(self, value):
+    def observe(self, value, *, first):
+        if first:
+            self.first_boolean = isinstance(value, bool)
         if _missing(value):
             return
         self.count += 1
@@ -91,6 +95,10 @@ class _Column:
         self.native_boolean &= isinstance(value, bool)
         self.boolean &= isinstance(value, bool) or (
             isinstance(value, str) and value in _TRUE | _FALSE
+        ) or (
+            isinstance(value, int) and isinstance(
+                self.zero if value == 0 else self.one if value == 1 else None, bool,
+            )
         )
         self.dates &= isinstance(value, datetime)
         self.deltas &= isinstance(value, timedelta)
@@ -104,12 +112,13 @@ class _Column:
         self.numeric &= number is not None
         if number is not None:
             self.floating |= isinstance(number, float)
-            if isinstance(number, int):
+            if isinstance(number, int) and not isinstance(number, bool):
                 # The legacy parser's signed and unsigned 64-bit arrays cannot
                 # represent a uint64 together with signed integers or NA. That
                 # conflict returns the raw column, even with fractional peers.
                 self.signed |= -(2 ** 63) <= number < 0
                 self.unsigned |= 2 ** 63 <= number < 2 ** 64
+                self.overflow |= number < -(2 ** 63) or number >= 2 ** 64
             if math.isfinite(number):
                 # HTML float formatting has no positive-number sign padding.
                 # Counting that space can incorrectly select scientific notation
@@ -122,7 +131,16 @@ class _Column:
 
     def render(self, value, rows):
         missing = self.count < rows
-        raw_numeric = self.numeric and self.unsigned and (self.signed or missing)
+        # Overflow without floats yields a Python-int object column. Its bool
+        # slots are None in the legacy parser. If the first slot is a bool,
+        # the subsequent boolean inference retries the ORIGINAL values and
+        # retains their spellings. Keep the first cell's type, including a
+        # leading blank, to model that retry without retaining any rows.
+        overflow_objects = self.overflow and not (self.floating or missing)
+        raw_numeric = self.numeric and (
+            (self.unsigned and (self.signed or missing))
+            or (overflow_objects and self.first_boolean)
+        )
         if not raw_numeric and _missing(value):
             value = None
         elif isinstance(value, float) and math.isnan(value):
@@ -148,12 +166,25 @@ class _Column:
             )
         if value is None:
             return "NaN"
-        if self.count and self.boolean and not (self.native_boolean and missing):
-            return str(value if isinstance(value, bool) else value in _TRUE)
+        if self.count and self.boolean and (
+            (self.native_boolean and not missing)
+            or (not self.numeric and not self.first_boolean)
+        ):
+            # Object inference skips the boolean retry when its first value is
+            # a native bool/int. Otherwise equal ints interned to bools above
+            # participate too. Pure numeric bool/int columns remain numeric.
+            return str(bool(value) if isinstance(value, (int, bool)) else value in _TRUE)
         if self.numeric and not raw_numeric:
+            if overflow_objects and isinstance(value, bool):
+                return "None"
             number = _numeric(value)
             if not self.floating and not missing:
                 return str(int(number))
+            # Parsing integer strings as ints during inference must not erase
+            # signed zero when the final dtype is float. Integer-only columns
+            # still normalize every spelling of zero to "0".
+            if number == 0 and isinstance(value, str):
+                number = float(value.strip(_ASCII_WHITESPACE))
             scientific = self.small or (self.large and self.whole_width + 1 + self.decimals > 12)
             return f"{number:.6e}" if scientific else f"{number:.{self.decimals}f}"
         if isinstance(value, float):
@@ -216,7 +247,7 @@ def _write_sheet(sheet, output):
             if row_number > 1:
                 while len(columns) <= index:
                     columns.append(_Column())
-                columns[index].observe(_value(cell))
+                columns[index].observe(_value(cell), first=row_number == 2)
     if not width:
         output.write("|\n|  |")
         return
