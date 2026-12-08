@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import unicodedata
 
 from inject_descriptions import inject_descriptions
 from markdown_images import iter_images
@@ -190,32 +191,38 @@ def _failed_outcome(code, message):
             'described_assets': 0, 'described_occurrences': 0}
 
 
+def _allocation_key(path):
+    """Portable name identity; preserve original spelling in emitted paths."""
+    return unicodedata.normalize('NFC', unicodedata.normalize('NFC', str(path)).casefold())
+
+
 def _folder_office_paths(files, input_folder, output_folder, report_folder=None,
                          *, describe_images=False, images_dir=None):
     """Allocate the whole batch before writes, preserving ordinary names.
 
     Reserve noncolliding stem names first, then use full names for collisions.
-    Compare allocation names without case so batches are safe on case-insensitive
-    destinations too; this naming policy is deterministic across platforms.
+    Normalize Unicode and case for whole relative allocation names so batches
+    are safe on normalization/case-insensitive destinations too. This naming
+    policy is deterministic across platforms.
     A monotonically increasing suffix resolves collisions with those reserved
     names. Resolved filesystem aliases are rejected by the shared preflight.
     Legacy mode deliberately does not use this allocator.
     """
     relatives = {path: path.relative_to(input_folder).with_suffix('.md') for path in files}
-    counts = Counter(str(relative).casefold() for relative in relatives.values())
-    reserved = {str(relative).casefold() for relative in relatives.values()
-                if counts[str(relative).casefold()] == 1}
+    counts = Counter(_allocation_key(relative) for relative in relatives.values())
+    reserved = {_allocation_key(relative) for relative in relatives.values()
+                if counts[_allocation_key(relative)] == 1}
     for path in sorted(files):
-        if counts[str(relatives[path]).casefold()] == 1:
+        if counts[_allocation_key(relatives[path])] == 1:
             continue
         full = path.relative_to(input_folder)
         candidate = Path(str(full) + '.md')
         number = 2
-        while str(candidate).casefold() in reserved:
+        while _allocation_key(candidate) in reserved:
             candidate = Path(str(full) + f'.{number}.md')
             number += 1
         relatives[path] = candidate
-        reserved.add(str(candidate).casefold())
+        reserved.add(_allocation_key(candidate))
     paths, artifacts = {}, []
     suffix = '.result.json' if describe_images else '.images.json'
     for path, relative in relatives.items():

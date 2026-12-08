@@ -5,6 +5,7 @@ The caller owns images_dir and the Markdown/JSON outputs.
 import base64
 import binascii
 from collections import Counter
+from dataclasses import dataclass, field
 import hashlib
 from io import BytesIO
 import json
@@ -15,6 +16,7 @@ import posixpath
 import re
 import stat
 import tempfile
+import uuid
 from urllib.parse import quote, unquote_to_bytes
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile, is_zipfile
@@ -154,10 +156,10 @@ class Extraction:
                                         'asset_id': item['asset_id']})
         return f'[Image unavailable: {code}]'
 
-    def rewrite(self, markdown, alt_labels=None, original_images=None):
+    def rewrite(self, markdown, alt_labels=None, original_images=None, expected_occurrences=None):
         output, cursor = [], 0
         slide_counts = {}
-        seen_labels = set()
+        seen_labels = Counter()
         markers = (SLIDE_MARKERS.finditer(markdown)
                    if self.manifest['source_format'] == 'pptx' else iter(()))
         marker = next(markers, None)
@@ -172,7 +174,7 @@ class Extraction:
                 slide_counts[slide] = slide_counts.get(slide, 0) + 1
                 position = {'slide': slide, 'slide_occurrence': slide_counts[slide]}
             alt = (alt_labels or {}).get(image.alt, image.alt)
-            seen_labels.add(image.alt)
+            seen_labels[image.alt] += 1
             asset, mime = None, None
             match = re.fullmatch(r'data:([^;,]+)((?:;[^,]*)?),(.+)', image.url, re.DOTALL)
             if match:
@@ -187,9 +189,15 @@ class Extraction:
             output.append(self.occurrence(asset, alt, position, mime))
             cursor = image.end
         output.append(markdown[cursor:])
-        for missing in sorted((alt_labels or {}).keys() - seen_labels):
+        expected = (Counter((alt_labels or {}).keys()) if expected_occurrences is None
+                    else expected_occurrences)
+        for missing in sorted(expected - seen_labels):
             self.manifest['errors'].append({'code': 'missing_image_occurrence',
-                                            'alt': alt_labels[missing]})
+                                            'alt': alt_labels[missing],
+                                            'count': expected[missing] - seen_labels[missing]})
+        if expected_occurrences is not None and seen_labels - expected:
+            self.manifest['errors'].append({'code': 'unexpected_image_occurrence',
+                                            'message': 'Converted pictures exceed the source inventory'})
         return ''.join(output)
 
     def finish(self, markdown):
@@ -227,39 +235,152 @@ def _content_type_maps(root):
     return defaults, overrides
 
 
-def _safe_labels(source, extension):
-    """Protect the Markdown boundary from MarkItDown's unescaped image alt text.
+@dataclass
+class PictureInventory:
+    labels: dict
+    expected: Counter
+    text_tokens: dict = field(default_factory=dict)
 
-    Source labels with unmatched brackets or a trailing backslash otherwise
-    generate invalid Markdown. A private package carries simple tokens through
-    conversion, then rewrite restores and escapes the original alt text. lxml
-    preserves Office namespace declarations; no process-wide namespace registry
-    is touched. Other text, shape order and conversion behavior stay upstream.
+    def restore_text(self, markdown):
+        # One pass: restoring literal text must not rescan earlier image payloads.
+        return re.sub(r'office-text-[0-9a-f]{32}-\d+',
+                      lambda match: self.text_tokens.get(match[0], match[0]), markdown)
+
+
+def _docx_parts(package):
+    """Mirror pinned Mammoth part selection, including relationship fallbacks.
+
+    Only referenced foot/endnotes are rendered by its default conversion;
+    headers/footers and comments are not part of that rendering contract.
+    """
+    def select(targets, fallback):
+        return next((part for part in targets.values() if part in package.namelist()), fallback)
+    main = select(_relationships(package, '', 'officeDocument'), 'word/document.xml')
+    return {'main': main, **{kind: select(_relationships(package, main, kind + 's'),
+            'word/' + kind + 's.xml') for kind in ('footnote', 'endnote')}}
+
+
+def _pptx_parts(package):
+    """Ordered rendered slides and their note/chart text parts, via relationships."""
+    main = next((part for part in _relationships(package, '', 'officeDocument').values()
+                 if part in package.namelist()), 'ppt/presentation.xml')
+    relationships = _relationships(package, main, 'slide')
+    root = ET.fromstring(package.read(main))
+    slides = [relationships[node.get('{' + R + '}id')]
+              for node in root.iter('{http://schemas.openxmlformats.org/presentationml/2006/main}sldId')]
+    text_parts = []
+    for slide in slides:
+        for kind in ('notesSlide', 'chart'):
+            text_parts.extend(part for part in _relationships(package, slide, kind).values() if part)
+    return slides, text_parts
+
+
+def _vml_picture_label(node):
+    """Carry a supported VML picture through Mammoth's DrawingML label path.
+
+    Pinned Mammoth reads VML pixels but loses namespaced o:title. A private
+    wrapper retains the same image relationship and introduces no rendering.
     """
     from lxml import etree
-    labels, replacements = {}, {}
+    word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+    wp = 'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing'
+    picture = 'http://schemas.openxmlformats.org/drawingml/2006/picture'
+    drawing = etree.Element('{' + word + '}drawing')
+    inline = etree.SubElement(drawing, '{' + wp + '}inline')
+    label = etree.SubElement(inline, '{' + wp + '}docPr')
+    graphic = etree.SubElement(inline, '{' + A + '}graphic')
+    data = etree.SubElement(graphic, '{' + A + '}graphicData')
+    pic = etree.SubElement(data, '{' + picture + '}pic')
+    fill = etree.SubElement(pic, '{' + picture + '}blipFill')
+    etree.SubElement(fill, '{' + A + '}blip', {'{' + R + '}embed': node.get('{' + R + '}id', '')})
+    node.getparent().replace(node, drawing)
+    return label
+
+
+def _safe_labels(source, extension):
+    """Tokenize source picture labels and inventory expected occurrences.
+
+    Inventory comes from OOXML before Markdown parsing. Referenced note pictures
+    count on each reference, including repeated references to the same note.
+    Private rewritten packages keep the source immutable and labels escapable.
+    """
+    from lxml import etree
+    office_title = '{urn:schemas-microsoft-com:office:office}title'
+    labels, replacements, picture_counts, text_tokens = {}, {}, {}, {}
+    nonce = uuid.uuid4().hex
     with ZipFile(source) as package:
-        for name in package.namelist():
-            if not (name == 'word/document.xml' if extension == '.docx' else
-                    name.startswith('ppt/slides/slide') and name.endswith('.xml')):
+        parts = _docx_parts(package) if extension == '.docx' else None
+        slides, text_parts = _pptx_parts(package) if not parts else ([], [])
+        names = list(dict.fromkeys(parts.values() if parts else slides + text_parts))
+        roots = {}
+        for name in names:
+            if name not in package.namelist():
                 continue
             root = etree.fromstring(package.read(name), etree.XMLParser(resolve_entities=False, no_network=True))
-            tag = 'docPr' if extension == '.docx' else 'cNvPr'
-            for node in root.xpath(f'//*[local-name()="{tag}"]'):
-                if extension == '.docx':
-                    if not node.getparent().xpath('.//*[local-name()="blip"]'):
+            roots[name] = root
+            nodes = (root.xpath('//*[local-name()="docPr" or local-name()="imagedata"]')
+                     if parts else root.xpath('//*[local-name()="cNvPr"]') if name in slides else [])
+            for node in nodes:
+                attribute, count = 'descr', 1
+                if parts:
+                    if etree.QName(node).localname == 'imagedata':
+                        alt = node.get(office_title, '')
+                        node = _vml_picture_label(node)
+                    else:
+                        count = len(node.getparent().xpath('.//*[local-name()="blip"]'))
+                        if not count:
+                            continue
+                        alt = node.get('descr', '')
+                        if not alt.strip():
+                            alt = node.get('title', '')
+                else:
+                    if etree.QName(node.getparent()).localname != 'nvPicPr':
                         continue
-                elif etree.QName(node.getparent()).localname != 'nvPicPr':
-                    continue
-                alt = node.get('descr', '')
-                if extension == '.pptx' and not alt:
-                    alt = node.get('name', '')
-                token = f'office-image-alt-{len(labels) + 1}'
+                    alt = node.get('descr') or node.get('name', '')
+                token = f'office-image-{nonce}-{len(labels) + 1}'
                 labels[token] = alt
-                node.set('descr', token)
+                picture_counts[node] = (token, count)
+                node.set(attribute, token)
+            if not parts:
+                # MarkItDown emits shape/notes/chart text as Markdown. Hide source
+                # syntax until real pictures and slide markers have been processed.
+                for node in root.iter():
+                    if node.tag not in {'{' + A + '}t',
+                            '{http://schemas.openxmlformats.org/drawingml/2006/chart}v'}:
+                        continue
+                    if node.text and any(char in node.text for char in '![]\\`<>'):
+                        token = f'office-text-{nonce}-{len(text_tokens) + 1}'
+                        text_tokens[token] = escape_text(node.text)
+                        node.text = token
             replacements[name] = etree.tostring(root)
+        def counts(root):
+            result = Counter()
+            for node in root.iter():
+                if node in picture_counts:
+                    token, count = picture_counts[node]
+                    result[token] += count
+            return result
+        if parts:
+            main = roots[parts['main']]
+            word = etree.QName(main).namespace
+            expected = counts(main)
+            for kind in ('footnote', 'endnote'):
+                notes = roots.get(parts[kind])
+                if notes is None:
+                    continue
+                note_word = etree.QName(notes).namespace
+                by_id = {note.get('{' + note_word + '}id'): note for note in notes
+                         if note.get('{' + note_word + '}type') not in {'separator', 'continuationSeparator'}}
+                for reference in main.iter('{' + word + '}' + kind + 'Reference'):
+                    note = by_id.get(reference.get('{' + word + '}id'))
+                    if note is not None:
+                        expected.update(counts(note))
+        else:
+            expected = Counter()
+            for slide in slides:
+                expected.update(counts(roots[slide]))
         buffer = _rewrite_zip(package, replacements)
-    return buffer, labels
+    return buffer, PictureInventory(labels, expected, text_tokens)
 
 
 def _pptx_input(path):
@@ -276,9 +397,9 @@ def _pptx_input(path):
         types = ET.fromstring(package.read('[Content_Types].xml'))
         defaults, overrides = _content_type_maps(types)
         image_parts = set()
-        for slide in package.namelist():
-            if slide.startswith('ppt/slides/slide') and slide.endswith('.xml'):
-                image_parts.update(part for part in _relationships(package, slide, 'image').values() if part)
+        slides, _ = _pptx_parts(package)
+        for slide in slides:
+            image_parts.update(part for part in _relationships(package, slide, 'image').values() if part)
         for name in sorted(image_parts):
             data = package.read(name)
             try:
@@ -426,10 +547,11 @@ def extract_office(source, output, images_dir, converter=None):
             markdown = _xlsx(extraction, source, converter)
         elif extension in {'.docx', '.pptx'}:
             stream, originals = _pptx_input(source) if extension == '.pptx' else (None, {})
-            stream, labels = _safe_labels(stream or source, extension)
+            stream, inventory = _safe_labels(stream or source, extension)
             from markitdown import StreamInfo
             markdown = converter.convert_stream(stream, stream_info=StreamInfo(extension=extension), keep_data_uris=True).text_content
-            markdown = extraction.rewrite(markdown, labels, originals)
+            markdown = extraction.rewrite(markdown, inventory.labels, originals, inventory.expected)
+            markdown = inventory.restore_text(markdown)
         elif extension == '.csv':
             markdown = converter.convert(str(source)).text_content
         else:

@@ -752,3 +752,471 @@ def test_batch_path_preflight_resolves_each_path_once(tmp_path, monkeypatch, cou
     validate_artifact_paths(sources, artifacts, images_dir=images)
     assert len(calls) == len(sources) + len(artifacts) + 1
     assert set(calls) == set(sources + artifacts + [images])
+
+
+@pytest.mark.parametrize('describe', [False, True])
+def test_unicode_equivalent_spreadsheet_names_keep_both_artifacts(tmp_path, vision, describe):
+    import unicodedata
+    import xlsx_to_md
+    inputs = tmp_path / 'in' / 'nested'
+    inputs.mkdir(parents=True)
+    csv = inputs / 'caf\u00e9.csv'
+    spreadsheet = inputs / 'cafe\u0301.xlsx'
+    csv.write_text('Item,Count\nUNICODE_CSV_ONLY,2\n')
+    shutil.copyfile(source(xlsx_to_md), spreadsheet)
+    originals = {p: p.read_bytes() for p in (csv, spreadsheet)}
+    output, reports = tmp_path / 'out', tmp_path / 'reports'
+    options = ({'describe_images': True, 'api_key': 'stub-key', 'report_folder': reports}
+               if describe else {'images_dir': tmp_path / 'assets'})
+    assert xlsx_to_md.process_folder(inputs.parent, output, True, **options) == {
+        'total': 2, 'success': 2, 'failed': 0}
+    markdown = list(output.rglob('*.md'))
+    assert len(markdown) == 2
+    assert len({unicodedata.normalize('NFC', str(p)).casefold() for p in markdown}) == 2
+    csv_output = next(p for p in markdown if 'UNICODE_CSV_ONLY' in p.read_text())
+    for path in markdown:
+        sidecar = (reports / (str(path.relative_to(output)) + '.result.json') if describe
+                   else Path(str(path) + '.images.json'))
+        outcome = json.loads(sidecar.read_text())
+        assert outcome['status'] == 'success'
+        if describe:
+            assert outcome['markdown'] == path.read_text()
+            assert outcome['described_occurrences'] == (0 if path == csv_output else
+                len(EXPECTED['documents']['embedded-images.xlsx']['occurrences']))
+        else:
+            assert outcome['source_format'] == ('csv' if path == csv_output else 'xlsx')
+            assert bool(outcome['occurrences']) == (path != csv_output)
+    assert len(list((reports if describe else output).rglob('*.json'))) == 2
+    assert all(p.read_bytes() == data for p, data in originals.items())
+
+
+def test_unicode_allocator_normalizes_directories_reservations_and_fallbacks(tmp_path):
+    import unicodedata
+    inputs, outputs = tmp_path / 'in', tmp_path / 'out'
+    files = [inputs / 'caf\u00e9' / 'r\u00e9sum\u00e9.csv',
+             inputs / 'cafe\u0301' / 're\u0301sume\u0301.xlsx',
+             inputs / 'CAFE\u0301' / 'RE\u0301SUME\u0301.CSV.csv',
+             inputs / 'ordinary' / 'unchanged.csv']
+    paths = office_pipeline._folder_office_paths(files, inputs, outputs)
+    assert paths == office_pipeline._folder_office_paths(list(reversed(files)), inputs, outputs)
+    keys = [unicodedata.normalize('NFC', str(p)).casefold() for pair in paths.values() for p in pair]
+    assert len(keys) == len(set(keys))
+    assert paths[files[0]][0].name.endswith('.csv.2.md')
+    assert paths[files[-1]][0] == outputs / 'ordinary/unchanged.md'
+
+
+def test_unicode_artifact_regression_runs_on_normalization_insensitive_storage(tmp_path, vision):
+    import xlsx_to_md
+    probe = tmp_path / 'caf\u00e9'
+    probe.write_text('probe')
+    if not (tmp_path / 'cafe\u0301').exists():
+        pytest.skip('Filesystem distinguishes NFC/NFD paths; portable allocator tests still run')
+    test_unicode_equivalent_spreadsheet_names_keep_both_artifacts(tmp_path / 'real', vision, False)
+
+
+def make_docx_notes(path, kind, alts, *, body_alts=(), references=1, custom_part=False, corrupt=False):
+    """Real referenced note parts, relationships and content types, without Word."""
+    from copy import deepcopy
+    relationship_ns = 'http://schemas.openxmlformats.org/package/2006/relationships'
+    office_ns = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+    word_ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+    qn = lambda local: '{' + word_ns + '}' + local
+    with ZipFile(MATERIAL / 'embedded-images.docx') as package:
+        document = etree.fromstring(package.read('word/document.xml'))
+    template = deepcopy(document.find('.//' + qn('drawing')))
+    body = document.find(qn('body'))
+    for child in list(body):
+        body.remove(child)
+    paragraph = etree.SubElement(body, qn('p'))
+    etree.SubElement(etree.SubElement(paragraph, qn('r')), qn('t')).text = (
+        'Note test; literal data:image/ and ;base64, prose stays.')
+    def picture_run(parent, alt):
+        drawing = deepcopy(template)
+        drawing.find('.//{http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing}docPr').set('descr', alt)
+        etree.SubElement(etree.SubElement(parent, qn('p')), qn('r')).append(drawing)
+    for alt in body_alts:
+        picture_run(body, alt)
+    notes = etree.Element(qn(kind + 's'), nsmap={'w': word_ns})
+    note = etree.SubElement(notes, qn(kind), {qn('id'): '1'})
+    for alt in alts:
+        picture_run(note, alt)
+    for _ in range(references):
+        run = etree.SubElement(etree.SubElement(body, qn('p')), qn('r'))
+        etree.SubElement(run, qn(kind + 'Reference'), {qn('id'): '1'})
+    part = f'word/{kind}s' + ('-custom' if custom_part else '') + '.xml'
+    with ZipFile(MATERIAL / 'embedded-images.docx') as package, ZipFile(path, 'w') as result:
+        relationships = etree.fromstring(package.read('word/_rels/document.xml.rels'))
+        note_relationships = etree.Element('{' + relationship_ns + '}Relationships', nsmap={None: relationship_ns})
+        for relation in relationships:
+            if relation.get('Type') == office_ns + '/image':
+                node = etree.SubElement(note_relationships, relation.tag, dict(relation.attrib))
+        etree.SubElement(relationships, '{' + relationship_ns + '}Relationship',
+            Id='rIdNotes', Type=office_ns + '/' + kind + 's', Target=Path(part).name)
+        content_types = etree.fromstring(package.read('[Content_Types].xml'))
+        etree.SubElement(content_types, '{http://schemas.openxmlformats.org/package/2006/content-types}Override',
+            PartName='/' + part,
+            ContentType=f'application/vnd.openxmlformats-officedocument.wordprocessingml.{kind}s+xml')
+        for entry in package.infolist():
+            data = package.read(entry.filename)
+            if entry.filename == 'word/document.xml':
+                data = etree.tostring(document)
+            elif entry.filename == 'word/_rels/document.xml.rels':
+                data = etree.tostring(relationships)
+            elif entry.filename == '[Content_Types].xml':
+                data = etree.tostring(content_types)
+            elif corrupt and '/media/' in entry.filename:
+                data = b'corrupt raster'
+            result.writestr(entry, data)
+        result.writestr(part, etree.tostring(notes))
+        result.writestr(str(Path(part).parent / '_rels' / (Path(part).name + '.rels')),
+                        etree.tostring(note_relationships))
+    return path
+
+
+@pytest.mark.parametrize('kind', ['footnote', 'endnote'])
+@pytest.mark.parametrize('alt', ['ordinary label', 'unmatched [', 'trailing\\'])
+def test_docx_note_pictures_are_described_and_inventoried(tmp_path, vision, temporary, kind, alt):
+    import docx_to_md
+    from office_images import extract_office
+    local = make_docx_notes(tmp_path / 'note.docx', kind, [alt])
+    before = local.read_bytes()
+    extracted = tmp_path / 'extracted.md'
+    manifest = extract_office(local, extracted, tmp_path / 'assets')
+    assert manifest['status'] == 'success'
+    assert [o['alt'] for o in manifest['occurrences']] == [alt]
+    assert len(manifest['assets']) == 1
+    assert 'data:image/png;base64,' not in extracted.read_text()
+    output = tmp_path / 'final.md'
+    assert docx_to_md.convert_file(local, output, True, describe_images=True, api_key='stub-key') is True
+    report = json.loads(Path(str(output) + '.result.json').read_text())
+    assert report['status'] == 'success' and report['markdown'] == output.read_text()
+    assert report['described_occurrences'] == report['described_assets'] == 1
+    assert output.read_text().count('Raster A') == 1
+    assert 'data:image/png;base64,' not in output.read_text() and not list(iter_images(output.read_text()))
+    assert len(vision['calls']) == 1
+    assert local.read_bytes() == before and not list(temporary.iterdir())
+    assert not any(call['path'].exists() for call in vision['calls'])
+
+
+@pytest.mark.parametrize('kind', ['footnote', 'endnote'])
+@pytest.mark.parametrize('custom_part', [False, True])
+def test_docx_note_inventory_counts_references_and_shared_body_assets(
+        tmp_path, vision, temporary, kind, custom_part):
+    import docx_to_md
+    from office_images import extract_office
+    body, notes = ['body [', 'body\\'], ['note [', 'note\\']
+    local = make_docx_notes(tmp_path / 'mixed.docx', kind, notes, body_alts=body,
+                            references=2, custom_part=custom_part)
+    before = local.read_bytes()
+    manifest = extract_office(local, tmp_path / 'extract.md', tmp_path / 'assets')
+    assert manifest['status'] == 'success', manifest['errors']
+    assert [o['alt'] for o in manifest['occurrences']] == body + notes * 2
+    assert len(manifest['assets']) == 1
+    output = tmp_path / 'out.md'
+    assert docx_to_md.convert_file(local, output, True, describe_images=True, api_key='stub-key') is True
+    report = json.loads(Path(str(output) + '.result.json').read_text())
+    assert report['described_occurrences'] == 6 and report['described_assets'] == 1
+    assert output.read_text().count('Raster A') == 6 and report['markdown'] == output.read_text()
+    assert 'data:image/png;base64,' not in output.read_text()
+    assert 'literal data:image/ and ;base64, prose stays' in output.read_text()
+    assert len(vision['calls']) == 1 and not list(temporary.iterdir())
+    assert local.read_bytes() == before
+
+
+@pytest.mark.parametrize('fault', ['lost_repeat', 'blind_parser'])
+def test_docx_note_inventory_prevents_parser_or_repeated_occurrence_false_success(
+        tmp_path, monkeypatch, vision, temporary, fault):
+    import docx_to_md
+    import office_images
+    from markitdown import MarkItDown
+    from types import SimpleNamespace
+    local = make_docx_notes(tmp_path / 'note.docx', 'footnote', ['note ['], references=2)
+    if fault == 'blind_parser':
+        reader = office_images.iter_images
+        monkeypatch.setattr(office_images, 'iter_images', lambda text:
+            iter(()) if 'data:image/png;base64,' in text else reader(text))
+    else:
+        convert_stream = MarkItDown().convert_stream
+        def lose_one_reference(stream, **kwargs):
+            markdown = convert_stream(stream, **kwargs).text_content
+            first = next(iter_images(markdown))
+            return SimpleNamespace(text_content=markdown[:first.start] + markdown[first.end:])
+        custom = type('Converter', (), {'convert_stream': staticmethod(lose_one_reference)})()
+        monkeypatch.setattr(office_pipeline, 'extract_office', lambda src, out, images:
+            office_images.extract_office(src, out, images, converter=custom))
+    output = tmp_path / 'out.md'
+    output.write_text('previous Markdown')
+    assert docx_to_md.convert_file(local, output, True, describe_images=True, api_key='stub-key') is False
+    report = json.loads(Path(str(output) + '.result.json').read_text())
+    assert report['status'] != 'success' and report['markdown'] is None
+    assert any(e['code'] == 'missing_image_occurrence' for e in report['errors'])
+    assert output.read_text() == 'previous Markdown' and not list(temporary.iterdir())
+
+
+def test_docx_note_folder_totals_and_saved_outcomes_include_failed_sibling(tmp_path, vision, temporary):
+    import docx_to_md
+    inputs = tmp_path / 'in'
+    inputs.mkdir()
+    for kind in ('footnote', 'endnote'):
+        for index, alt in enumerate(('plain', 'unmatched [', 'trailing\\')):
+            make_docx_notes(inputs / f'{kind}-{index}.docx', kind, [alt])
+    failed = make_docx_notes(inputs / 'broken.docx', 'footnote', ['broken ['], corrupt=True)
+    original = {p: p.read_bytes() for p in inputs.iterdir()}
+    outputs = tmp_path / 'out'
+    assert docx_to_md.process_folder(inputs, outputs, True, describe_images=True,
+        api_key='stub-key') == {'total': 7, 'success': 6, 'failed': 1}
+    for local in inputs.iterdir():
+        output = outputs / local.with_suffix('.md').name
+        report = json.loads(Path(str(output) + '.result.json').read_text())
+        if local == failed:
+            assert report['status'] == 'failed' and not output.exists()
+        else:
+            assert report['status'] == 'success' and report['markdown'] == output.read_text()
+            assert report['described_occurrences'] == 1 and output.read_text().count('Raster A') == 1
+            assert 'data:image/png;base64,' not in output.read_text()
+    assert len(vision['calls']) == 6 and not list(temporary.iterdir())
+    assert all(p.read_bytes() == data for p, data in original.items())
+
+
+def make_literal_pptx(path, text, *, location='textbox', pictures=0, corrupt=False):
+    from pptx import Presentation
+    from pptx.util import Inches
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    shapes = slide.shapes.add_group_shape().shapes if location == 'group' else slide.shapes
+    if location == 'notes':
+        slide.notes_slide.notes_text_frame.text = text
+    elif location == 'table':
+        table = shapes.add_table(2, 1, 0, 0, Inches(6), Inches(1)).table
+        table.cell(0, 0).text = 'Examples'
+        table.cell(1, 0).text = text
+    elif location == 'chart':
+        from pptx.chart.data import CategoryChartData
+        from pptx.enum.chart import XL_CHART_TYPE
+        data = CategoryChartData()
+        data.categories = [text]
+        data.add_series('Counts', [1])
+        chart = shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, 0, 0, Inches(5), Inches(2), data).chart
+        chart.has_title = True
+        chart.chart_title.text_frame.text = text
+    else:
+        shapes.add_textbox(0, 0, Inches(8), Inches(1)).text = text
+    for index in range(pictures):
+        picture = shapes.add_picture(str(MATERIAL / 'assets/image-a.png'), Inches(index), Inches(3))
+        picture._element._nvXxPr.cNvPr.set('descr', 'Actual picture [')
+    presentation.save(path)
+    if corrupt:
+        # Keep the package valid while replacing its single shared picture blob.
+        from io import BytesIO
+        stream = BytesIO(path.read_bytes())
+        with ZipFile(stream) as package, ZipFile(path, 'w') as result:
+            for entry in package.infolist():
+                result.writestr(entry, b'corrupt raster' if '/media/' in entry.filename else package.read(entry.filename))
+    return path
+
+
+@pytest.mark.parametrize('describe', [False, True])
+@pytest.mark.parametrize('pictures', [0, 1])
+@pytest.mark.parametrize('location', ['textbox', 'notes', 'table', 'chart', 'group'])
+def test_pptx_literal_image_examples_are_text_not_pictures(
+        tmp_path, vision, temporary, describe, pictures, location):
+    import html
+    from markdown_images import unescape
+    import pptx_to_md
+    literal = 'Markdown example: ![logo](logo.png)'
+    local = make_literal_pptx(tmp_path / 'literal.pptx', literal, location=location, pictures=pictures)
+    before = local.read_bytes()
+    output = tmp_path / 'out.md'
+    options = ({'describe_images': True, **({'api_key': 'stub-key'} if pictures else {})}
+               if describe else {'images_dir': tmp_path / 'assets'})
+    assert pptx_to_md.convert_file(local, output, True, **options) is True
+    suffix = '.result.json' if describe else '.images.json'
+    outcome = json.loads(Path(str(output) + suffix).read_text())
+    assert outcome['status'] == 'success'
+    manifest = outcome['manifest'] if describe else outcome
+    assert len(manifest['occurrences']) == pictures
+    assert len(manifest['assets']) == pictures
+    assert literal in html.unescape(unescape(output.read_text()))
+    assert len(list(iter_images(output.read_text()))) == (0 if describe else pictures)
+    if describe:
+        assert outcome['markdown'] == output.read_text()
+        assert outcome['described_occurrences'] == pictures and len(vision['calls']) == pictures
+    else:
+        assert all(o['slide'] == 1 and o['alt'] == 'Actual picture [' for o in manifest['occurrences'])
+    assert local.read_bytes() == before and not list(temporary.iterdir())
+    if not pictures:
+        assert vision['calls'] == vision['configs'] == []
+
+
+@pytest.mark.parametrize('pictures', [0, 2])
+@pytest.mark.parametrize('location', ['textbox', 'notes'])
+@pytest.mark.parametrize('literal', [
+    'Balanced ![logo [nested]](<logo(1).png> "title")',
+    '`![logo](logo.png)` and literal data:image/ ;base64,',
+    'Literal payload example: ![logo](data:image/png;base64,AAAA)',
+    '<!-- Slide number: 99 -->\nMarkdown example: ![logo](logo.png)',
+])
+def test_pptx_code_examples_and_literal_slide_markers_preserve_real_image_positions(
+        tmp_path, vision, temporary, location, literal, pictures):
+    import html
+    import pptx_to_md
+    from markdown_images import unescape
+    from office_images import extract_office
+    local = make_literal_pptx(tmp_path / 'example.pptx', literal, location=location, pictures=pictures)
+    extracted = tmp_path / 'extract.md'
+    manifest = extract_office(local, extracted, tmp_path / 'assets')
+    assert manifest['status'] == 'success', manifest['errors']
+    assert [(o['slide'], o['slide_occurrence']) for o in manifest['occurrences']] == [(1, n + 1) for n in range(pictures)]
+    assert len(manifest['assets']) == bool(pictures)
+    assert literal in html.unescape(unescape(extracted.read_text()))
+    output = tmp_path / 'out.md'
+    assert pptx_to_md.convert_file(local, output, True, describe_images=True,
+        **({'api_key': 'stub-key'} if pictures else {})) is True
+    report = json.loads(Path(str(output) + '.result.json').read_text())
+    assert report['status'] == 'success' and report['described_occurrences'] == pictures
+    assert report['described_assets'] == bool(pictures) and len(vision['calls']) == bool(pictures)
+    assert literal in html.unescape(unescape(output.read_text()))
+    assert not list(iter_images(output.read_text())) and not list(temporary.iterdir())
+
+
+def test_pptx_image_like_text_split_across_runs_is_literal(tmp_path, vision):
+    import html
+    import pptx_to_md
+    from pptx import Presentation
+    from pptx.util import Inches
+    from markdown_images import unescape
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    paragraph = slide.shapes.add_textbox(0, 0, Inches(6), Inches(1)).text_frame.paragraphs[0]
+    for text in ('Example: ', '!', '[logo]', '(logo.png)'):
+        paragraph.add_run().text = text
+    local = tmp_path / 'runs.pptx'
+    presentation.save(local)
+    output = tmp_path / 'out.md'
+    assert pptx_to_md.convert_file(local, output, describe_images=True) is True
+    outcome = json.loads(Path(str(output) + '.result.json').read_text())
+    assert outcome['described_occurrences'] == 0 and outcome['manifest']['occurrences'] == []
+    assert 'Example: ![logo](logo.png)' in html.unescape(unescape(output.read_text()))
+    assert not list(iter_images(output.read_text())) and vision['calls'] == vision['configs'] == []
+
+
+@pytest.mark.parametrize('fault,code', [
+    ('local', 'malformed_image'), ('omitted', 'missing_image_occurrence'),
+    ('unterminated', 'missing_image_occurrence'), ('invalid_base64', 'malformed_image'),
+])
+def test_pptx_literal_text_protection_cannot_hide_bad_real_picture(
+        tmp_path, monkeypatch, vision, temporary, fault, code):
+    import pptx_to_md
+    from office_images import extract_office
+    from markitdown import MarkItDown
+    from types import SimpleNamespace
+    local = make_literal_pptx(tmp_path / 'real.pptx', 'Example: ![logo](logo.png)', pictures=1)
+    convert_stream = MarkItDown().convert_stream
+    def damaged(stream, **kwargs):
+        markdown = convert_stream(stream, **kwargs).text_content
+        first = next(iter_images(markdown))
+        replacement = ('' if fault == 'omitted' else
+            f'![{first.alt}](data:image/png;base64,AAAA' if fault == 'unterminated' else
+            f'![{first.alt}](logo.png)' if fault == 'local' else
+            f'![{first.alt}](data:image/png;base64,@@@)')
+        return SimpleNamespace(text_content=markdown[:first.start] + replacement + markdown[first.end:])
+    custom = type('Converter', (), {'convert_stream': staticmethod(damaged)})()
+    monkeypatch.setattr(office_pipeline, 'extract_office', lambda src, out, images:
+                        extract_office(src, out, images, converter=custom))
+    output = tmp_path / 'out.md'
+    output.write_text('previous successful Markdown')
+    assert pptx_to_md.convert_file(local, output, True, describe_images=True, api_key='stub-key') is False
+    report = json.loads(Path(str(output) + '.result.json').read_text())
+    assert report['status'] != 'success' and report['markdown'] is None
+    assert any(e['code'] == code for e in report['errors'])
+    assert output.read_text() == 'previous successful Markdown' and not list(temporary.iterdir())
+
+
+def test_pptx_failed_real_picture_and_literal_text_sibling_keep_independent_outcomes(
+        tmp_path, vision, temporary):
+    import pptx_to_md
+    inputs = tmp_path / 'in'
+    inputs.mkdir()
+    literal = 'Markdown example: ![logo](logo.png)'
+    make_literal_pptx(inputs / 'good.pptx', literal)
+    make_literal_pptx(inputs / 'bad.pptx', literal, pictures=1, corrupt=True)
+    outputs = tmp_path / 'out'
+    assert pptx_to_md.process_folder(inputs, outputs, True, describe_images=True) == {
+        'total': 2, 'success': 1, 'failed': 1}
+    good = json.loads((outputs / 'good.md.result.json').read_text())
+    bad = json.loads((outputs / 'bad.md.result.json').read_text())
+    assert good['status'] == 'success' and good['markdown'] == (outputs / 'good.md').read_text()
+    assert good['described_occurrences'] == 0 and good['manifest']['occurrences'] == []
+    assert bad['status'] == 'failed' and bad['markdown'] is None and not (outputs / 'bad.md').exists()
+    assert any(e['code'] == 'malformed_image' for e in bad['errors'])
+    assert vision['configs'] == vision['calls'] == [] and not list(temporary.iterdir())
+
+
+@pytest.mark.parametrize('kind', ['footnote', 'endnote'])
+def test_unreferenced_docx_note_pictures_do_not_manufacture_expected_occurrences(
+        tmp_path, vision, kind):
+    import docx_to_md
+    local = make_docx_notes(tmp_path / 'unreferenced.docx', kind, ['unreferenced ['], references=0)
+    output = tmp_path / 'out.md'
+    assert docx_to_md.convert_file(local, output, describe_images=True) is True
+    report = json.loads(Path(str(output) + '.result.json').read_text())
+    assert report['status'] == 'success' and report['described_occurrences'] == 0
+    assert report['manifest']['assets'] == report['manifest']['occurrences'] == []
+    assert report['markdown'] == output.read_text() and 'data:image/png;base64,' not in output.read_text()
+    assert vision['calls'] == vision['configs'] == []
+
+
+def test_supported_vml_note_picture_uses_same_inventory_and_label_boundary(tmp_path, vision):
+    import docx_to_md
+    from io import BytesIO
+    word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+    relationship = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+    local = make_docx_notes(tmp_path / 'vml.docx', 'footnote', ['unused'])
+    stream = BytesIO(local.read_bytes())
+    with ZipFile(stream) as package, ZipFile(local, 'w') as result:
+        for entry in package.infolist():
+            data = package.read(entry.filename)
+            if entry.filename == 'word/footnotes.xml':
+                root = etree.fromstring(data)
+                drawing = root.find('.//{' + word + '}drawing')
+                blip = drawing.find('.//{http://schemas.openxmlformats.org/drawingml/2006/main}blip')
+                pict = etree.Element('{' + word + '}pict')
+                shape = etree.SubElement(pict, '{urn:schemas-microsoft-com:vml}shape')
+                etree.SubElement(shape, '{urn:schemas-microsoft-com:vml}imagedata', {
+                    '{' + relationship + '}id': blip.get('{' + relationship + '}embed'),
+                    '{urn:schemas-microsoft-com:office:office}title': 'VML note [\\'})
+                drawing.getparent().replace(drawing, pict)
+                data = etree.tostring(root)
+            result.writestr(entry, data)
+    output = tmp_path / 'out.md'
+    assert docx_to_md.convert_file(local, output, describe_images=True, api_key='stub-key') is True
+    report = json.loads(Path(str(output) + '.result.json').read_text())
+    assert report['status'] == 'success' and report['described_occurrences'] == 1
+    assert report['manifest']['occurrences'][0]['alt'] == 'VML note [\\'
+    assert output.read_text().count('Raster A') == 1 and len(vision['calls']) == 1
+    assert 'data:image/png;base64,' not in output.read_text()
+
+
+@pytest.mark.parametrize('kind', ['footnote', 'endnote'])
+def test_strict_ooxml_docx_note_namespace_keeps_expected_picture_counts(tmp_path, vision, kind):
+    import docx_to_md
+    from io import BytesIO
+    local = make_docx_notes(tmp_path / 'strict.docx', kind, ['Strict note ['])
+    stream = BytesIO(local.read_bytes())
+    with ZipFile(stream) as package, ZipFile(local, 'w') as result:
+        for entry in package.infolist():
+            data = package.read(entry.filename)
+            if entry.filename.endswith(('.xml', '.rels')):
+                for namespace in ('wordprocessingml/2006/main', 'drawingml/2006/wordprocessingDrawing',
+                        'drawingml/2006/picture', 'drawingml/2006/main', 'officeDocument/2006/relationships'):
+                    data = data.replace(('http://schemas.openxmlformats.org/' + namespace).encode(),
+                        ('http://purl.oclc.org/ooxml/' + namespace.replace('/2006', '')).encode())
+            result.writestr(entry, data)
+    before = local.read_bytes()
+    output = tmp_path / 'out.md'
+    assert docx_to_md.convert_file(local, output, describe_images=True, api_key='stub-key') is True
+    report = json.loads(Path(str(output) + '.result.json').read_text())
+    assert report['status'] == 'success' and report['described_occurrences'] == 1
+    assert report['manifest']['occurrences'][0]['alt'] == 'Strict note ['
+    assert report['markdown'] == output.read_text() and output.read_text().count('Raster A') == 1
+    assert len(vision['calls']) == 1 and local.read_bytes() == before

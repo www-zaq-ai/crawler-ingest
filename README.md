@@ -187,6 +187,11 @@ Office converters produce final Markdown with image descriptions when passed
 The same flag works with `pptx_to_md.py`, `xlsx_to_md.py` and folder conversion.
 Use `--images-dir` separately for caller-owned extraction artifacts; description
 mode cleans its temporary images. These flags are mutually exclusive.
+Opt-in conversion includes pictures in referenced DOCX footnotes and endnotes.
+PowerPoint text containing Markdown image examples stays literal; genuine pictures
+are inventoried separately. Folder artifact allocation compares Unicode-normalized,
+case-folded relative names and disambiguates collisions with full input names and,
+when needed, numbered suffixes. Legacy conversion naming is unchanged.
 Description reports default to `<output>.result.json`; use `--report` for a
 custom single-file report or `--report-folder` for folder reports. Partial or
 failed descriptions exit nonzero and do not replace final Markdown.
