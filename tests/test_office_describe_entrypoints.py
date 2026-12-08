@@ -736,3 +736,19 @@ def test_case_variant_spreadsheet_stems_preserve_both_results(tmp_path, vision, 
             assert outcome['markdown'] == output.read_text()
         else:
             assert bool(outcome['occurrences']) == (output.name == 'budget.xlsx.md')
+
+
+@pytest.mark.parametrize('count', [10, 100])
+def test_batch_path_preflight_resolves_each_path_once(tmp_path, monkeypatch, count):
+    from office_paths import validate_artifact_paths
+    sources = [tmp_path / f'{index}.csv' for index in range(count)]
+    artifacts = [tmp_path / f'{index}.md' for index in range(count * 2)]
+    images = tmp_path / 'assets'
+    resolve, calls = Path.resolve, []
+    def observed_resolve(path, *args, **kwargs):
+        calls.append(path)
+        return resolve(path, *args, **kwargs)
+    monkeypatch.setattr(Path, 'resolve', observed_resolve)
+    validate_artifact_paths(sources, artifacts, images_dir=images)
+    assert len(calls) == len(sources) + len(artifacts) + 1
+    assert set(calls) == set(sources + artifacts + [images])

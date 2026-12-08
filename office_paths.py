@@ -2,23 +2,31 @@
 from pathlib import Path
 
 
-def same_path(left, right):
-    """Compare resolved names and, for existing files, hard-link identity.
+def _path_keys(path):
+    """Resolved name and existing inode identity, collected once per path.
 
     This is a preflight check, not protection against concurrent path mutation.
     """
-    left, right = Path(left), Path(right)
-    if left.resolve() == right.resolve():
-        return True
-    return left.exists() and right.exists() and left.samefile(right)
+    path = Path(path)
+    keys = {('path', path.resolve())}
+    try:
+        identity = path.stat()
+    except FileNotFoundError:
+        pass
+    else:
+        keys.add(('inode', identity.st_dev, identity.st_ino))
+    return keys
 
 
 def validate_artifact_paths(sources, artifacts, *, images_dir=None):
     """Reject aliases before writes, including unsafe failure-report paths."""
-    sources, artifacts = list(map(Path, sources)), list(map(Path, artifacts))
-    for index, artifact in enumerate(artifacts):
-        if any(same_path(artifact, other) for other in sources + artifacts[:index]):
+    protected = set()
+    for source in sources:
+        protected.update(_path_keys(source))
+    for artifact in artifacts:
+        keys = _path_keys(artifact)
+        if keys & protected:
             raise ValueError(f'Office artifact paths must differ from inputs and each other: {artifact}')
-    if images_dir is not None:
-        if any(same_path(images_dir, path) for path in sources + artifacts):
-            raise ValueError('Office images directory must differ from input and artifact paths')
+        protected.update(keys)
+    if images_dir is not None and _path_keys(images_dir) & protected:
+        raise ValueError('Office images directory must differ from input and artifact paths')
