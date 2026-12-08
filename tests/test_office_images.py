@@ -763,3 +763,59 @@ def test_final_validation_rejects_remaining_images_and_incomplete_injection(tmp_
     assert not list(temporary.iterdir())
     assert len(processor.paths) == 3
     assert not any(path.exists() for path in processor.paths)
+
+
+def test_forward_slide_scan_preserves_attribution_and_dedup(tmp_path):
+    from office_images import Extraction
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    data = base64.b64encode((MATERIAL / 'assets/image-a.png').read_bytes()).decode()
+    image = f'![token](data:image/png;base64,{data})\n'
+    markdown = (image + '<!-- Slide number: 1 -->\n' + image * 2 +
+                '<!-- Slide number: 2 -->\nEmpty slide\n' +
+                '<!-- Slide number: 3 -->\n' + image +
+                '<!-- Slide number: 3 -->\n' + image +
+                ' <!-- Slide number: 99 -->\n' + image)
+    extraction = Extraction('slides.pptx', tmp_path / 'out.md', assets)
+    final = extraction.rewrite(markdown, {'token': 'original [alt]'}, {})
+    manifest = extraction.finish(final)
+    occurrences = manifest['occurrences']
+    assert 'slide' not in occurrences[0]
+    assert [o['slide'] for o in occurrences[1:]] == [1, 1, 3, 3, 3]
+    assert [o['slide_occurrence'] for o in occurrences[1:]] == [1, 2, 1, 2, 3]
+    assert all(o['alt'] == 'original [alt]' for o in occurrences)
+    assert manifest['status'] == 'success'
+    assert len(manifest['assets']) == 1 and len(list(iter_images(final))) == 6
+
+
+@pytest.mark.parametrize('extension', ['docx', 'pptx'])
+@pytest.mark.parametrize('count', [10, 100, 500])
+def test_marker_scan_input_volume_is_linear_and_docx_skips_scan(
+        tmp_path, monkeypatch, extension, count):
+    import office_images
+    pattern = office_images.SLIDE_MARKERS
+    volumes, matched = [], []
+    class CountedMarkers:
+        def finditer(self, text):
+            volumes.append(len(text))
+            for match in pattern.finditer(text):
+                matched.append(match.start())
+                yield match
+    monkeypatch.setattr(office_images, 'SLIDE_MARKERS', CountedMarkers())
+    data = base64.b64encode((MATERIAL / 'assets/image-a.png').read_bytes()).decode()
+    markdown = ''.join(f'<!-- Slide number: {index + 1} -->\n![a](data:image/png;base64,{data})\n'
+                       for index in range(count))
+    assets = tmp_path / 'assets'
+    assets.mkdir()
+    extraction = office_images.Extraction('file.' + extension, tmp_path / 'out.md', assets)
+    final = extraction.rewrite(markdown)
+    manifest = extraction.finish(final)
+    assert manifest['status'] == 'success' and len(manifest['occurrences']) == count
+    assert len(manifest['assets']) == 1
+    if extension == 'pptx':
+        assert volumes == [len(markdown)] and len(matched) == count
+        assert [o['slide'] for o in manifest['occurrences']] == list(range(1, count + 1))
+        assert all(o['slide_occurrence'] == 1 for o in manifest['occurrences'])
+    else:
+        assert volumes == matched == []
+        assert all('slide' not in o for o in manifest['occurrences'])

@@ -28,6 +28,7 @@ R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 A = 'http://schemas.openxmlformats.org/drawingml/2006/main'
 XDR = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing'
 S = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+SLIDE_MARKERS = re.compile(r'(?m)^<!-- Slide number: (\d+) -->')
 
 
 def manifest_path(output_path):
@@ -157,12 +158,17 @@ class Extraction:
         output, cursor = [], 0
         slide_counts = {}
         seen_labels = set()
+        markers = (SLIDE_MARKERS.finditer(markdown)
+                   if self.manifest['source_format'] == 'pptx' else iter(()))
+        marker = next(markers, None)
+        slide = None
         for image in iter_images(markdown):
             output.append(markdown[cursor:image.start])
-            markers = re.findall(r'(?m)^<!-- Slide number: (\d+) -->', markdown[:image.start])
+            while marker is not None and marker.end() <= image.start:
+                slide = int(marker[1])
+                marker = next(markers, None)
             position = {}
-            if self.manifest['source_format'] == 'pptx' and markers:
-                slide = int(markers[-1])
+            if slide is not None:
                 slide_counts[slide] = slide_counts.get(slide, 0) + 1
                 position = {'slide': slide, 'slide_occurrence': slide_counts[slide]}
             alt = (alt_labels or {}).get(image.alt, image.alt)
