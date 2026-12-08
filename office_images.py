@@ -34,17 +34,28 @@ def manifest_path(output_path):
     return Path(str(output_path) + '.images.json')
 
 
-def atomic_write(path, data):
-    """Replace a caller-owned output atomically, including on interrupted writes."""
+def stage_write(path, data):
+    """Prepare a complete private file on the destination filesystem."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix='.office-', dir=path.parent)
+    temporary = Path(temporary)
     try:
         with os.fdopen(fd, 'wb') as stream:
             stream.write(data)
+    except BaseException:
+        temporary.unlink(missing_ok=True)
+        raise
+    return temporary
+
+
+def atomic_write(path, data):
+    """Replace one caller-owned output atomically (no power-loss guarantee)."""
+    temporary = stage_write(path, data)
+    try:
         os.replace(temporary, path)
     finally:
-        Path(temporary).unlink(missing_ok=True)
+        temporary.unlink(missing_ok=True)
 
 
 def _store_asset(directory, name, data):

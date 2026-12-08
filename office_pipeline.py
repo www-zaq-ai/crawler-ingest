@@ -5,6 +5,7 @@ No PDF orchestration or provider implementation is replaced.
 """
 import argparse
 from collections import Counter
+from contextlib import ExitStack
 import json
 import math
 import os
@@ -14,7 +15,7 @@ import tempfile
 
 from inject_descriptions import inject_descriptions
 from markdown_images import iter_images
-from office_images import atomic_write, extract_office
+from office_images import atomic_write, extract_office, stage_write
 from office_paths import validate_artifact_paths
 
 
@@ -225,16 +226,59 @@ def _folder_office_paths(files, input_folder, output_folder, report_folder=None,
     return paths
 
 
-def _convert_described_file(source, output, quiet=False, *, images_dir=None,
-                            report=None, system_prompt_file=None, **options):
-    """Adapt the internal outcome to converter booleans and durable reports."""
+def _publish_description(output, report, outcome):
+    """Publish a report/Markdown pair with success as the final commit signal.
+
+    Stage both files -> invalidate old success -> install Markdown -> success.
+    Before invalidation the old pair survives; afterwards the visible report is
+    failed/publication_incomplete until both new files are installed. A failed
+    final report install may leave new Markdown with a failed report. Recovery
+    regenerates the pair; callers must only accept status=success as completion.
+
+    Ordinary exits clean staging files. Abrupt death can leave private .office-*
+    files beside destinations: they are never read/reused by recovery and may
+    be removed when no conversion is active. This protocol covers interruption,
+    not concurrent writers to the same destinations or power-loss durability.
+    """
+    if outcome['status'] != 'success':
+        atomic_write(report, _outcome_bytes(outcome))
+        return
+    with ExitStack() as cleanup:
+        markdown_stage = stage_write(output, outcome['markdown'].encode('utf-8'))
+        cleanup.callback(markdown_stage.unlink, missing_ok=True)
+        report_stage = stage_write(report, _outcome_bytes(outcome))
+        cleanup.callback(report_stage.unlink, missing_ok=True)
+        incomplete = _failed_outcome('publication_incomplete',
+            'Description publication incomplete; regenerate to recover')
+        # If preparation or invalidation fails, Markdown remains untouched.
+        atomic_write(report, _outcome_bytes(incomplete))
+        try:
+            os.replace(markdown_stage, output)
+            os.replace(report_stage, report)
+        except Exception as exc:
+            failed = {**outcome, 'status': 'failed', 'markdown': None,
+                      'errors': [*outcome['errors'], {'code': 'output_error', 'message': str(exc)}]}
+            try:
+                atomic_write(report, _outcome_bytes(failed))
+            except Exception:
+                pass  # Invalidation already left a durable non-success report.
+            raise
+
+
+def _outcome_bytes(outcome):
+    return json.dumps(outcome, indent=2, ensure_ascii=False).encode('utf-8')
+
+
+def _describe_and_publish(source, output, *, images_dir=None, report=None,
+                          system_prompt_file=None, **options):
+    """One guarded service for converter adapters and the compatibility CLI."""
     source, output = Path(source), Path(output)
     report = Path(report) if report is not None else Path(str(output) + '.result.json')
     try:
         validate_artifact_paths([source], [output, report])
     except (OSError, ValueError) as exc:
-        print(str(exc), file=sys.stderr)
-        return False
+        # Do not let reporting an invalid path overwrite a protected file.
+        return _failed_outcome('invalid_paths', str(exc))
     try:
         if images_dir is not None:
             raise ValueError('describe_images cannot be combined with images_dir')
@@ -253,22 +297,22 @@ def _convert_described_file(source, output, quiet=False, *, images_dir=None,
     except Exception as exc:
         outcome = _failed_outcome('pipeline_error', str(exc))
     try:
-        # Do not publish Markdown if writing its outcome report fails.
-        atomic_write(report, json.dumps(outcome, indent=2, ensure_ascii=False).encode('utf-8'))
-        if outcome['status'] == 'success':
-            try:
-                atomic_write(output, outcome['markdown'].encode('utf-8'))
-            except Exception as exc:
-                outcome.update(status='failed', markdown=None)
-                outcome['errors'].append({'code': 'output_error', 'message': str(exc)})
-                atomic_write(report, json.dumps(outcome, indent=2, ensure_ascii=False).encode('utf-8'))
+        _publish_description(output, report, outcome)
     except Exception as exc:
-        print(f'  ✘  {source.name}: cannot publish description output/report: {exc}', file=sys.stderr)
-        return False
+        outcome = {**outcome, 'status': 'failed', 'markdown': None,
+                   'errors': [*outcome['errors'], {'code': 'output_error', 'message': str(exc)}]}
+    return outcome
+
+
+def _convert_described_file(source, output, quiet=False, **options):
+    """Project the shared service's outcome to the public converter boolean."""
+    outcome = _describe_and_publish(source, output, **options)
     if outcome['status'] != 'success':
-        print(f"  ✘  {source.name}: image description {outcome['status']}; see {report}", file=sys.stderr)
+        report = options.get('report') or Path(str(output) + '.result.json')
+        print(f"  ✘  {Path(source).name}: image description {outcome['status']}; "
+              f"see {report}: {outcome['errors']}", file=sys.stderr)
         return False
-    _conversion_succeeded(source, output, quiet)
+    _conversion_succeeded(Path(source), output, quiet)
     return True
 
 

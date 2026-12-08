@@ -193,6 +193,17 @@ failed descriptions exit nonzero and do not replace final Markdown.
 Run a converter with `--help` for vision configuration, prompt and timeout options.
 Existing converter invocations retain their behavior.
 
+A description report with `status: success` certifies the published Markdown.
+Publication stages both artifacts, installs a failed `publication_incomplete`
+report, replaces Markdown, then installs success. If final report installation
+fails, new Markdown can exist with a failed report. Rerun the conversion to
+recover; treat incomplete reports as failures. Staging or initial invalidation
+failure preserves the previous pair. Ordinary exits remove private `.office-*`
+files; abrupt termination may leave them beside outputs. Recovery ignores these
+files; remove leftovers only when no conversion is active. This protocol covers
+process interruption; it does not promise concurrent publication to the same
+paths, two-file atomicity, or power-loss durability.
+
 ### DOCX → Markdown
 
 Converts Word documents to clean markdown using **markitdown**.

@@ -308,14 +308,14 @@ def test_publication_failure_never_claims_success(tmp_path, monkeypatch, vision,
     output = tmp_path / 'final.md'
     output.write_text('previous output')
     report = Path(str(output) + '.result.json')
-    write = office_pipeline.atomic_write
+    replace = office_pipeline.os.replace
 
-    def failing_write(path, data):
+    def failing_replace(staged, path):
         if Path(path) == (report if fail_target == 'report' else output):
             raise OSError('simulated publication failure')
-        return write(path, data)
+        return replace(staged, path)
 
-    monkeypatch.setattr(office_pipeline, 'atomic_write', failing_write)
+    monkeypatch.setattr(office_pipeline.os, 'replace', failing_replace)
     assert pptx_to_md.convert_file(source(pptx_to_md), output,
         describe_images=True, api_key='stub-key') is False
     assert output.read_text() == 'previous output'
@@ -492,3 +492,132 @@ def test_batch_preflight_rejects_resolved_aliases_before_any_writes(tmp_path, al
     if alias != 'sibling_source':
         assert protected.read_text() == 'keep'
     assert not (outputs / 'one.md.images.json').exists()
+
+
+class PublicationInterrupted(BaseException):
+    """Process interruption outside ordinary Exception repair."""
+
+
+def prior_publication(output, report):
+    output.parent.mkdir(parents=True, exist_ok=True)
+    report.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text('previous matching Markdown')
+    outcome = office_pipeline._failed_outcome('unused', 'unused')
+    outcome.update(status='success', errors=[], markdown=output.read_text())
+    report.write_text(json.dumps(outcome))
+
+
+@pytest.mark.parametrize('prior', [False, True])
+@pytest.mark.parametrize('transition', ['invalidate', 'markdown', 'success'])
+def test_interrupted_publication_inspects_durable_pair_and_recovers(
+        tmp_path, monkeypatch, prior, transition):
+    local = tmp_path / 'source.csv'
+    local.write_text('Item,Count\nKeep,2\n')
+    output, report = tmp_path / 'out.md', tmp_path / 'reports/result.json'
+    if prior:
+        prior_publication(output, report)
+    replace = office_pipeline.os.replace
+    report_installs = 0
+    def interrupt_after_replace(staged, destination):
+        nonlocal report_installs
+        replace(staged, destination)
+        if Path(destination) == report:
+            report_installs += 1
+        if (transition == 'invalidate' and Path(destination) == report and report_installs == 1 or
+            transition == 'markdown' and Path(destination) == output or
+            transition == 'success' and Path(destination) == report and report_installs == 2):
+            raise PublicationInterrupted()
+    with monkeypatch.context() as patch:
+        patch.setattr(office_pipeline.os, 'replace', interrupt_after_replace)
+        with pytest.raises(PublicationInterrupted):
+            office_pipeline._describe_and_publish(local, output, report=report)
+    durable = json.loads(report.read_text())
+    if transition == 'success':
+        assert durable['status'] == 'success'
+        assert durable['markdown'] == output.read_text()
+    else:
+        assert durable['status'] == 'failed' and durable['markdown'] is None
+        assert durable['errors'][0]['code'] == 'publication_incomplete'
+    if transition == 'invalidate':
+        assert output.read_text() == 'previous matching Markdown' if prior else not output.exists()
+    else:
+        assert 'Keep' in output.read_text()
+    assert not list(tmp_path.rglob('.office-*'))
+    assert office_pipeline._describe_and_publish(local, output, report=report)['status'] == 'success'
+    assert json.loads(report.read_text())['markdown'] == output.read_text()
+
+
+@pytest.mark.parametrize('phase', ['stage_markdown', 'stage_report', 'invalidate', 'markdown', 'success'])
+def test_publication_failure_boundaries_preserve_or_invalidate_old_pair(
+        tmp_path, monkeypatch, phase):
+    local = tmp_path / 'source.csv'
+    local.write_text('a,b\n1,2\n')
+    output, report = tmp_path / 'out.md', tmp_path / 'reports/result.json'
+    prior_publication(output, report)
+    old_output, old_report = output.read_bytes(), report.read_bytes()
+    replace, stage = office_pipeline.os.replace, office_pipeline.stage_write
+    reports = 0
+    def fail_stage(destination, data):
+        if Path(destination) == (output if phase == 'stage_markdown' else report):
+            raise OSError('stage failure')
+        return stage(destination, data)
+    def fail_replace(staged, destination):
+        nonlocal reports
+        if Path(destination) == report:
+            reports += 1
+            if phase == 'invalidate' or phase == 'success' and reports >= 2:
+                raise OSError('report replacement failure')
+        if phase == 'markdown' and Path(destination) == output:
+            raise OSError('Markdown replacement failure')
+        return replace(staged, destination)
+    with monkeypatch.context() as patch:
+        if phase.startswith('stage_'):
+            patch.setattr(office_pipeline, 'stage_write', fail_stage)
+        else:
+            patch.setattr(office_pipeline.os, 'replace', fail_replace)
+        outcome = office_pipeline._describe_and_publish(local, output, report=report)
+    assert outcome['status'] == 'failed' and outcome['markdown'] is None
+    if phase in {'stage_markdown', 'stage_report', 'invalidate'}:
+        assert output.read_bytes() == old_output and report.read_bytes() == old_report
+    else:
+        assert json.loads(report.read_text())['status'] == 'failed'
+        if phase == 'markdown':
+            assert output.read_bytes() == old_output
+        else:
+            assert output.read_bytes() != old_output
+            assert json.loads(report.read_text())['errors'][0]['code'] == 'publication_incomplete'
+    assert not list(tmp_path.rglob('.office-*'))
+    assert office_pipeline._describe_and_publish(local, output, report=report)['status'] == 'success'
+    assert json.loads(report.read_text())['markdown'] == output.read_text()
+
+
+def test_hard_process_exit_after_markdown_leaves_incomplete_report_and_recovers(tmp_path):
+    import subprocess
+    import sys
+    local = tmp_path / 'source.csv'
+    local.write_text('a,b\n1,2\n')
+    output, report = tmp_path / 'out.md', tmp_path / 'reports/result.json'
+    prior_publication(output, report)
+    code = '''
+import os, sys
+from pathlib import Path
+import office_pipeline
+source, output, report = map(Path, sys.argv[1:])
+replace = os.replace
+def terminate(staged, destination):
+    replace(staged, destination)
+    if Path(destination) == output:
+        os._exit(91)
+os.replace = terminate
+office_pipeline._describe_and_publish(source, output, report=report)
+'''
+    result = subprocess.run([sys.executable, '-c', code, str(local), str(output), str(report)],
+                            cwd=ROOT, capture_output=True, timeout=30)
+    assert result.returncode == 91, result.stderr.decode()
+    assert output.read_text() != 'previous matching Markdown'
+    assert json.loads(report.read_text())['errors'][0]['code'] == 'publication_incomplete'
+    leftovers = list(tmp_path.rglob('.office-*'))
+    assert leftovers  # Abrupt exit bypasses finally; recovery ignores these private files.
+    assert office_pipeline._describe_and_publish(local, output, report=report)['status'] == 'success'
+    assert json.loads(report.read_text())['markdown'] == output.read_text()
+    assert all(path.exists() for path in leftovers)
