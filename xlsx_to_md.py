@@ -54,7 +54,7 @@ def convert_file(input_path: Path, output_path: Path, quiet: bool = False) -> bo
         # A private directory protects partial output while ordinary file creation
         # applies the current umask. No process-global umask change is needed.
         with tempfile.TemporaryDirectory(
-            dir=output_path.parent, prefix=f".{output_path.name}.", suffix=".tmp",
+            dir=output_path.parent, prefix=".xlsx-to-md-", suffix=".tmp",
         ) as directory:
             temporary_path = Path(directory) / "output.md"
             with temporary_path.open("w", encoding="utf-8", newline="") as output:

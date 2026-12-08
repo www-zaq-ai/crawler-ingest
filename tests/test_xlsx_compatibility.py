@@ -2,6 +2,9 @@
 
 from datetime import date, datetime, time, timedelta
 from io import BytesIO
+from pathlib import Path
+import os
+import stat
 from unittest.mock import MagicMock, patch
 from zipfile import ZipFile
 import xml.etree.ElementTree as ET
@@ -232,3 +235,34 @@ def test_corrupt_workbook_and_successful_sibling(tmp_path):
     assert process_folder(source, output, quiet=True) == {"total": 2, "success": 1, "failed": 1}
     assert (output / "bad.md").read_bytes() == b"keep me"
     assert (output / "good.md").read_bytes() == b"## Sheet\n| a |\n| --- |\n| 1 |"
+
+
+@pytest.mark.parametrize("extension", [".xlsx", ".csv"])
+def test_long_destination_is_private_local_and_atomic(tmp_path, monkeypatch, extension):
+    import xlsx_to_md
+
+    source = tmp_path / ("source" + extension)
+    if extension == ".xlsx":
+        make_workbook(source, {"Sheet": [["a"], [1]]})
+        expected = b"## Sheet\n| a |\n| --- |\n| 1 |"
+    else:
+        source.write_bytes(b"a\n1\n")
+        expected = b"| a |\n| --- |\n| 1 |"
+    output = tmp_path / ("a" * 240 + ".md")
+    output.write_bytes(b"previous bytes")
+    writer = xlsx_to_md._write_markdown
+
+    def inspect_publication(input_path, stream):
+        temporary = Path(stream.name)
+        assert temporary.parent.parent == output.parent
+        if os.name == "posix":
+            assert stat.S_IMODE(temporary.parent.stat().st_mode) == 0o700
+        writer(input_path, stream)
+        stream.flush()
+        assert temporary.read_bytes() == expected
+        assert output.read_bytes() == b"previous bytes"
+
+    monkeypatch.setattr(xlsx_to_md, "_write_markdown", inspect_publication)
+    assert convert_file(source, output, quiet=True)
+    assert output.read_bytes() == expected
+    assert {p.name for p in tmp_path.iterdir()} == {source.name, output.name}

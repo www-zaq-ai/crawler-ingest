@@ -21,6 +21,7 @@ _NA = {"", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN",
 # Unicode digit strings are identifiers and must retain their original spelling.
 _NUMBER = re.compile(r"[+-]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|inf(?:inity)?)\Z", re.I | re.ASCII)
 _INTEGER = re.compile(r"[+-]?\d+\Z", re.ASCII)
+_ASCII_WHITESPACE = " \t\r\n\v\f"
 _ERROR_HEADER = float("nan")
 _TRUE = {"True", "TRUE", "true"}
 _FALSE = {"False", "FALSE", "false"}
@@ -28,21 +29,30 @@ _FALSE = {"False", "FALSE", "false"}
 
 def _value(cell):
     if cell.data_type == "e":
-        return None
+        return _ERROR_HEADER
     value = cell.value
-    if isinstance(value, str) and value in _NA:
-        return None
+    # Keep the Excel reader's original blank/NA spellings. Numeric inference
+    # can return the original object column without normalizing missing values.
+    if value is None:
+        return ""
     if isinstance(value, float) and value.is_integer():
         return int(value)
     return value
 
 
+def _missing(value):
+    return value is None or (isinstance(value, str) and value in _NA) or (
+        isinstance(value, float) and math.isnan(value)
+    )
+
+
 def _numeric(value):
     if isinstance(value, (int, float)):
         return value
-    if isinstance(value, str) and _NUMBER.fullmatch(value.strip()):
-        text = value.strip()
-        return int(text) if _INTEGER.fullmatch(text) else float(text)
+    if isinstance(value, str):
+        text = value.strip(_ASCII_WHITESPACE)
+        if _NUMBER.fullmatch(text):
+            return int(text) if _INTEGER.fullmatch(text) else float(text)
     return None
 
 
@@ -58,6 +68,8 @@ class _Column:
     date_precision: int = 0
     delta_days_only: bool = True
     floating: bool = False
+    signed: bool = False
+    unsigned: bool = False
     decimals: int = 1
     whole_width: int = 0
     small: bool = False
@@ -66,7 +78,7 @@ class _Column:
     one: object = None
 
     def observe(self, value):
-        if value is None:
+        if _missing(value):
             return
         self.count += 1
         # The legacy parser interns equal int/bool objects in mixed columns.
@@ -92,6 +104,12 @@ class _Column:
         self.numeric &= number is not None
         if number is not None:
             self.floating |= isinstance(number, float)
+            if isinstance(number, int):
+                # The legacy parser's signed and unsigned 64-bit arrays cannot
+                # represent a uint64 together with signed integers or NA. That
+                # conflict returns the raw column, even with fractional peers.
+                self.signed |= -(2 ** 63) <= number < 0
+                self.unsigned |= 2 ** 63 <= number < 2 ** 64
             if math.isfinite(number):
                 # HTML float formatting has no positive-number sign padding.
                 # Counting that space can incorrectly select scientific notation
@@ -104,6 +122,11 @@ class _Column:
 
     def render(self, value, rows):
         missing = self.count < rows
+        raw_numeric = self.numeric and self.unsigned and (self.signed or missing)
+        if not raw_numeric and _missing(value):
+            value = None
+        elif isinstance(value, float) and math.isnan(value):
+            return "NaN"
         if self.count and self.dates:
             if value is None:
                 return "NaT"
@@ -127,7 +150,7 @@ class _Column:
             return "NaN"
         if self.count and self.boolean and not (self.native_boolean and missing):
             return str(value if isinstance(value, bool) else value in _TRUE)
-        if self.numeric:
+        if self.numeric and not raw_numeric:
             number = _numeric(value)
             if not self.floating and not missing:
                 return str(int(number))
@@ -136,7 +159,7 @@ class _Column:
         if isinstance(value, float):
             text = f"{value:.6f}".rstrip("0")
             return text + "0" if text.endswith(".") else text
-        if isinstance(value, (int, bool)):
+        if isinstance(value, (int, bool)) and not raw_numeric:
             if value == 0 and self.zero is not None:
                 value = self.zero
             elif value == 1 and self.one is not None:
@@ -210,7 +233,7 @@ def _write_sheet(sheet, output):
         for index in range(width):
             if index:
                 output.write(" | ")
-            value = _value(row[index]) if index < len(row) else None
+            value = _value(row[index]) if index < len(row) else ""
             output.write(_cell_text(columns[index].render(value, rows)))
         output.write(" |")
 
