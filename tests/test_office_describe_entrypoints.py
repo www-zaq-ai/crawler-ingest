@@ -386,3 +386,49 @@ def test_direct_office_helpers_protect_source_and_sidecars(tmp_path):
     Path(str(output) + '.images.json').symlink_to(local)
     assert extract_office(local, output, assets)['errors'][0]['code'] == 'invalid_paths'
     assert local.read_bytes() == before and not assets.exists() and not output.exists()
+
+
+def test_folder_api_copies_options_and_consumes_stdin_once(
+        converter, tmp_path, monkeypatch, vision):
+    class Once(StringIO):
+        reads = 0
+        def read(self, *args):
+            self.reads += 1
+            assert self.reads == 1
+            return super().read(*args)
+    stdin = Once('  Shared folder prompt\n')
+    monkeypatch.setattr('sys.stdin', stdin)
+    inputs = tmp_path / 'input'
+    inputs.mkdir()
+    original = source(converter)
+    for name in ('one', 'two'):
+        shutil.copyfile(original, inputs / (name + original.suffix))
+    options = {'system_prompt_file': '-', 'api_key': 'stub-key'}
+    assert converter.process_folder(inputs, tmp_path / 'out', True,
+        describe_images=True, **options) == {'total': 2, 'success': 2, 'failed': 0}
+    assert stdin.reads == 1
+    assert options == {'system_prompt_file': '-', 'api_key': 'stub-key'}
+    assert [c['system_prompt'] for c in vision['configs']] == ['Shared folder prompt'] * 2
+
+
+def test_handled_path_failure_never_falls_through_to_legacy(
+        converter, tmp_path, monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail('Legacy conversion must not run after a handled failure')
+    monkeypatch.setattr(converter._converter, 'convert', forbidden)
+    local = tmp_path / source(converter).name
+    shutil.copyfile(source(converter), local)
+    before = local.read_bytes()
+    assert converter.convert_file(local, local, images_dir=tmp_path / 'images') is False
+    assert local.read_bytes() == before
+
+
+@pytest.mark.parametrize('options', [
+    {'report': Path('one.json')}, {'api_key': 'unused'},
+    {'report_folder': Path('reports')},
+    {'describe_images': True, 'images_dir': Path('assets')},
+])
+def test_folder_api_rejects_invalid_options(converter, tmp_path, options):
+    with pytest.raises(ValueError):
+        converter.process_folder(tmp_path, tmp_path / 'out', **options)
+    assert not (tmp_path / 'out').exists()

@@ -141,10 +141,45 @@ def _description_cli_options(parser, args):
             options['report'] = args.report
         if args.report_folder is not None:
             options['report_folder'] = args.report_folder
-        # Resolve stdin once for folder mode, rather than consuming it per file.
-        if options.get('system_prompt_file') == '-':
-            options.pop('system_prompt_file')
-            options['system_prompt'] = sys.stdin.read().strip()
+    return options
+
+
+def _dispatch_office_mode(source, output, quiet=False, *, images_dir=None,
+                          describe_images=False, report=None, **options):
+    """Return a handled boolean, or None for the legacy converter path."""
+    if describe_images:
+        return _convert_described_file(source, output, quiet, images_dir=images_dir,
+                                       report=report, **options)
+    if report is not None or options:
+        raise ValueError('Description options and reports require describe_images=True')
+    if images_dir is None:
+        return None
+    manifest = extract_office(source, output, images_dir)
+    if manifest['status'] != 'success':
+        print(f"  ✘  {source.name}: image extraction {manifest['status']}; "
+              f"see {output}.images.json", file=sys.stderr)
+        return False
+    _conversion_succeeded(source, output, quiet)
+    return True
+
+
+def _conversion_succeeded(source, output, quiet):
+    if not quiet:
+        print(f'  ✔  {source.name}  →  {output}')
+
+
+def _prepare_folder_options(describe_images, images_dir, report_folder, options):
+    """Validate folder flags and consume a shared prompt once on a private copy."""
+    options = dict(options)
+    if 'report' in options:
+        raise ValueError('Use report_folder for per-document folder reports')
+    if (report_folder is not None or options) and not describe_images:
+        raise ValueError('Description options and reports require describe_images=True')
+    if describe_images and images_dir is not None:
+        raise ValueError('describe_images cannot be combined with images_dir')
+    if describe_images and str(options.get('system_prompt_file')) == '-':
+        options.pop('system_prompt_file')
+        options['system_prompt'] = sys.stdin.read().strip()
     return options
 
 
@@ -216,8 +251,7 @@ def _convert_described_file(source, output, quiet=False, *, images_dir=None,
     if outcome['status'] != 'success':
         print(f"  ✘  {source.name}: image description {outcome['status']}; see {report}", file=sys.stderr)
         return False
-    if not quiet:
-        print(f'  ✔  {source.name}  →  {output}')
+    _conversion_succeeded(source, output, quiet)
     return True
 
 

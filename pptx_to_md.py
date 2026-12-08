@@ -43,22 +43,12 @@ def convert_file(input_path: Path, output_path: Path, quiet: bool = False,
     CLI --help lists vision options; Python uses corresponding underscored names.
     """
     try:
-        if describe_images:
-            from office_pipeline import _convert_described_file
-            return _convert_described_file(input_path, output_path, quiet,
-                images_dir=images_dir, report=report, **description_options)
-        if report is not None or description_options:
-            raise ValueError("Description options and reports require describe_images=True")
-        if images_dir is not None:
-            from office_images import extract_office
-            manifest = extract_office(input_path, output_path, images_dir)
-            if manifest['status'] != 'success':
-                print(f"  ✘  {input_path.name}: image extraction {manifest['status']}; "
-                      f"see {output_path}.images.json", file=sys.stderr)
-                return False
-            if not quiet:
-                print(f"  ✔  {input_path.name}  →  {output_path}")
-            return True
+        from office_pipeline import _dispatch_office_mode
+        handled = _dispatch_office_mode(input_path, output_path, quiet,
+            images_dir=images_dir, describe_images=describe_images,
+            report=report, **description_options)
+        if handled is not None:
+            return handled
 
         result = _converter.convert(str(input_path))
         markdown = result.text_content
@@ -85,15 +75,9 @@ def process_folder(
     **description_options,
 ) -> dict:
     """Convert all .pptx files in a folder. Returns a summary dict."""
-    if 'report' in description_options:
-        raise ValueError("Use report_folder for per-document folder reports")
-    if (report_folder is not None or description_options) and not describe_images:
-        raise ValueError("Description options and reports require describe_images=True")
-    if describe_images and images_dir is not None:
-        raise ValueError("describe_images cannot be combined with images_dir")
-    if describe_images and str(description_options.get('system_prompt_file')) == '-':
-        description_options = {**description_options, 'system_prompt': sys.stdin.read().strip()}
-        description_options.pop('system_prompt_file')
+    from office_pipeline import _prepare_folder_options
+    description_options = _prepare_folder_options(
+        describe_images, images_dir, report_folder, description_options)
     pptx_files = sorted(input_folder.rglob("*.pptx"))
 
     if not pptx_files:
