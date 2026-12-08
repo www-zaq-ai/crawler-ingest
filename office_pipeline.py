@@ -195,24 +195,27 @@ def _folder_office_paths(files, input_folder, output_folder, report_folder=None,
     """Allocate the whole batch before writes, preserving ordinary names.
 
     Reserve noncolliding stem names first, then use full names for collisions.
+    Compare allocation names without case so batches are safe on case-insensitive
+    destinations too; this naming policy is deterministic across platforms.
     A monotonically increasing suffix resolves collisions with those reserved
     names. Resolved filesystem aliases are rejected by the shared preflight.
     Legacy mode deliberately does not use this allocator.
     """
     relatives = {path: path.relative_to(input_folder).with_suffix('.md') for path in files}
-    counts = Counter(relatives.values())
-    reserved = {relative for relative in relatives.values() if counts[relative] == 1}
+    counts = Counter(str(relative).casefold() for relative in relatives.values())
+    reserved = {str(relative).casefold() for relative in relatives.values()
+                if counts[str(relative).casefold()] == 1}
     for path in sorted(files):
-        if counts[relatives[path]] == 1:
+        if counts[str(relatives[path]).casefold()] == 1:
             continue
         full = path.relative_to(input_folder)
         candidate = Path(str(full) + '.md')
         number = 2
-        while candidate in reserved:
+        while str(candidate).casefold() in reserved:
             candidate = Path(str(full) + f'.{number}.md')
             number += 1
         relatives[path] = candidate
-        reserved.add(candidate)
+        reserved.add(str(candidate).casefold())
     paths, artifacts = {}, []
     suffix = '.result.json' if describe_images else '.images.json'
     for path, relative in relatives.items():

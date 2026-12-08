@@ -710,3 +710,29 @@ def test_standalone_cli_subprocess_alias_rejection_preserves_bytes(tmp_path):
     assert json.loads(completed.stdout)['errors'][0]['code'] == 'invalid_paths'
     assert local.read_bytes() == b'invalid Office input must survive'
     assert output.read_text() == 'previous Markdown'
+
+
+@pytest.mark.parametrize('describe', [False, True])
+def test_case_variant_spreadsheet_stems_preserve_both_results(tmp_path, vision, describe):
+    import xlsx_to_md
+    inputs = tmp_path / 'in'
+    inputs.mkdir()
+    (inputs / 'Budget.csv').write_text('Item,Count\nCSV_ONLY,2\n')
+    shutil.copyfile(source(xlsx_to_md), inputs / 'budget.xlsx')
+    outputs, reports = tmp_path / 'out', tmp_path / 'reports'
+    options = ({'describe_images': True, 'api_key': 'stub-key', 'report_folder': reports}
+               if describe else {'images_dir': tmp_path / 'assets'})
+    assert xlsx_to_md.process_folder(inputs, outputs, True, **options) == {
+        'total': 2, 'success': 2, 'failed': 0}
+    markdown = sorted(outputs.glob('*.md'))
+    assert {p.name for p in markdown} == {'Budget.csv.md', 'budget.xlsx.md'}
+    assert 'CSV_ONLY' in (outputs / 'Budget.csv.md').read_text()
+    for output in markdown:
+        sidecar = (reports / (output.name + '.result.json') if describe
+                   else Path(str(output) + '.images.json'))
+        outcome = json.loads(sidecar.read_text())
+        assert outcome['status'] == 'success'
+        if describe:
+            assert outcome['markdown'] == output.read_text()
+        else:
+            assert bool(outcome['occurrences']) == (output.name == 'budget.xlsx.md')
