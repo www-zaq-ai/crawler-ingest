@@ -1473,3 +1473,56 @@ def test_docx_revisions_in_note_references_and_contents(tmp_path, vision, kind, 
     assert [o['alt'] for o in result['manifest']['occurrences']] == expected
     assert result['described_occurrences'] == output.read_text().count('Raster A') == len(expected)
     assert [call['asset'] for call in vision['calls']] == ['A']
+
+
+@pytest.mark.parametrize('runs,with_pictures', [
+    pytest.param(('```',), True, id='backtick-paragraph'),
+    pytest.param(('`', '``'), True, id='split-backticks'),
+    pytest.param(('![example](demo.png)',), True, id='image-example'),
+    pytest.param(('!', '[example]', '(demo.png)'), True, id='split-image-example'),
+    pytest.param(('![example](demo.png)',), False, id='image-free-example'),
+])
+def test_docx_cli_keeps_picture_syntax_in_word_text_literal(
+        tmp_path, monkeypatch, vision, runs, with_pictures):
+    import re
+    from markdown_images import unescape
+
+    converter = importlib.import_module('docx_to_md')
+    original = source(converter)
+    base = original if with_pictures else make_image_free(original, tmp_path / 'image-free.docx')
+    local = tmp_path / 'literal.docx'
+    with ZipFile(base) as package, ZipFile(local, 'w') as revised:
+        for entry in package.infolist():
+            data = package.read(entry)
+            if entry.filename == 'word/document.xml':
+                root = etree.fromstring(data)
+                word = '{' + etree.QName(root).namespace + '}'
+                paragraph = etree.Element(word + 'p')
+                for text in runs:
+                    run = etree.SubElement(paragraph, word + 'r')
+                    etree.SubElement(run, word + 't').text = text
+                root.find(word + 'body').insert(0, paragraph)
+                data = etree.tostring(root)
+            revised.writestr(entry, data)
+
+    output, report = tmp_path / 'out.md', tmp_path / 'report.json'
+    arguments = [local, '--describe-images', '--output', output, '--report', report]
+    if with_pictures:
+        arguments += ['--api-key', 'stub-key']
+    exit_code = invoke(converter, monkeypatch, arguments)
+    outcome = json.loads(report.read_text())
+    assert exit_code == 0, outcome['errors']
+    assert outcome['status'] == 'success' and outcome['errors'] == []
+    markdown = output.read_text()
+    assert outcome['markdown'] == markdown
+    assert unescape(markdown).splitlines()[0] == ''.join(runs)
+    assert not list(iter_images(markdown))
+
+    fixture_occurrences = EXPECTED['documents'][original.name]['occurrences']
+    expected = [item['asset'] for item in fixture_occurrences] if with_pictures else []
+    unique = list(dict.fromkeys(expected))
+    assert outcome['described_occurrences'] == len(expected)
+    assert outcome['described_assets'] == len(unique)
+    assert re.findall(r'Raster ([A-C])\b', markdown) == expected
+    assert [call['asset'] for call in vision['calls']] == unique
+    assert len(vision['configs']) == int(with_pictures)

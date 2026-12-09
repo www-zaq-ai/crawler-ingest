@@ -188,10 +188,11 @@ The same flag works with `pptx_to_md.py`, `xlsx_to_md.py` and folder conversion.
 Use `--images-dir` separately for caller-owned extraction artifacts; description
 mode cleans its temporary images. These flags are mutually exclusive.
 Opt-in conversion includes pictures in referenced DOCX footnotes and endnotes.
-PowerPoint text containing Markdown image examples stays literal; genuine pictures
-are inventoried separately. Folder artifact allocation compares Unicode-normalized,
-case-folded relative names and disambiguates collisions with full input names and,
-when needed, numbered suffixes. Legacy conversion naming is unchanged.
+Word and PowerPoint text containing Markdown image examples stays literal.
+Embedded pictures are inventoried separately. Folder artifact allocation compares
+Unicode-normalized, case-folded relative names and disambiguates collisions with
+full input names and, when needed, numbered suffixes. Legacy conversion naming is
+unchanged.
 Description reports default to `<output>.result.json`; use `--report` for a
 custom single-file report or `--report-folder` for folder reports. Partial or
 failed descriptions exit nonzero and do not replace final Markdown.
@@ -199,6 +200,12 @@ Run a converter with `--help` for vision configuration, prompt and timeout optio
 Existing converter invocations retain their behavior.
 The compatibility CLI `python office_pipeline.py input.docx --output final.md`
 also uses guarded publication and prints a JSON status/error summary.
+
+ZAQ continues to invoke `docx_to_md.py`, `pptx_to_md.py`, or `xlsx_to_md.py`.
+Fetch `office_images.py`, `office_pipeline.py`, `markdown_images.py`, and
+`office_paths.py` alongside the converter scripts from the same pinned
+crawler-ingest revision. Update the revision pin and fetch list in the ZAQ
+repository as a separate change.
 
 A description report with `status: success` certifies the published Markdown.
 Publication stages both artifacts, installs a failed `publication_incomplete`

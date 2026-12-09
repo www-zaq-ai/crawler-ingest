@@ -84,6 +84,10 @@ def _store_asset(directory, name, data):
         Path(temporary).unlink(missing_ok=True)
 
 
+class _AssetPathError(Exception):
+    """An extraction artifact aliases a canonical image destination."""
+
+
 class Extraction:
     def __init__(self, source, output, directory):
         self.output = Path(output)
@@ -133,6 +137,12 @@ class Extraction:
         if asset['status'] == 'ready':
             name = f'image-{digest}.png'
             try:
+                validate_artifact_paths([self.directory / name],
+                                        [self.output, manifest_path(self.output)])
+            except (OSError, ValueError) as exc:
+                asset.update(status='asset_write_error', message=str(exc))
+                raise _AssetPathError(str(exc)) from exc
+            try:
                 _store_asset(self.directory, name, payload)
                 asset.update(filename=name, mime='image/png',
                              sha256=hashlib.sha256(payload).hexdigest())
@@ -160,12 +170,19 @@ class Extraction:
         output, cursor = [], 0
         slide_counts = {}
         seen_labels = Counter()
+        word_inventory = (expected_occurrences
+                          if self.manifest['source_format'] == 'docx' else None)
         markers = (SLIDE_MARKERS.finditer(markdown)
                    if self.manifest['source_format'] == 'pptx' else iter(()))
         marker = next(markers, None)
         slide = None
         for image in iter_images(markdown):
             output.append(markdown[cursor:image.start])
+            cursor = image.end
+            seen_labels[image.alt] += 1
+            if word_inventory is not None and image.alt not in word_inventory:
+                output.append('[Image unavailable: unexpected_image_occurrence]')
+                continue
             while marker is not None and marker.end() <= image.start:
                 slide = int(marker[1])
                 marker = next(markers, None)
@@ -174,7 +191,6 @@ class Extraction:
                 slide_counts[slide] = slide_counts.get(slide, 0) + 1
                 position = {'slide': slide, 'slide_occurrence': slide_counts[slide]}
             alt = (alt_labels or {}).get(image.alt, image.alt)
-            seen_labels[image.alt] += 1
             asset, mime = None, None
             match = re.fullmatch(r'data:([^;,]+)((?:;[^,]*)?),(.+)', image.url, re.DOTALL)
             if match:
@@ -187,7 +203,6 @@ class Extraction:
                 except (ValueError, binascii.Error):
                     pass
             output.append(self.occurrence(asset, alt, position, mime))
-            cursor = image.end
         output.append(markdown[cursor:])
         expected = (Counter((alt_labels or {}).keys()) if expected_occurrences is None
                     else expected_occurrences)
@@ -324,6 +339,12 @@ def _safe_labels(source, extension):
     nonce = uuid.uuid4().hex
     with ZipFile(source) as package:
         parts = _docx_parts(package) if extension == '.docx' else None
+        if parts:
+            word_tokens = {}
+            for index, char in enumerate('~`![]\\', 1):
+                token = f'office-text-{nonce}-{index}-end'
+                word_tokens[ord(char)] = token
+                text_tokens[token] = '\\' + char
         slides, text_parts = _pptx_parts(package) if not parts else ([], [])
         names = list(dict.fromkeys(parts.values() if parts else slides + text_parts))
         roots = {}
@@ -355,7 +376,14 @@ def _safe_labels(source, extension):
                 labels[token] = alt
                 picture_counts[node] = (token, count)
                 node.set(attribute, token)
-            if not parts:
+            if parts:
+                # Protect source punctuation even when adjacent runs form an
+                # image or fence. Restore it escaped for later Markdown scans.
+                word = etree.QName(root).namespace
+                for node in root.iter(f'{{{word}}}t'):
+                    if node.text:
+                        node.text = node.text.translate(word_tokens)
+            else:
                 # MarkItDown emits shape/notes/chart text as Markdown. Hide source
                 # syntax until real pictures and slide markers have been processed.
                 for node in root.iter():
@@ -580,6 +608,11 @@ def extract_office(source, output, images_dir, converter=None):
         else:
             raise ValueError(f'Office image extraction does not support {extension}')
         return extraction.finish(markdown)
+    except _AssetPathError as exc:
+        # A canonical PNG can alias either output. Skip both publications.
+        extraction.manifest.update(status='failed')
+        extraction.manifest['errors'].append({'code': 'invalid_paths', 'message': str(exc)})
+        return extraction.manifest
     except Exception as exc:
         extraction.manifest.update(status='failed')
         extraction.manifest['errors'].append({'code': 'extraction_error', 'message': str(exc)})

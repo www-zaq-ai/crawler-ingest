@@ -198,6 +198,47 @@ def test_existing_asset_is_never_overwritten_or_followed(tmp_path, collision):
     assert not list(directory.glob('.office-*'))
 
 
+def test_extraction_rejects_markdown_output_aliasing_a_png_asset(tmp_path):
+    directory = tmp_path / 'assets'
+    initial = extract_office(source('docx'), tmp_path / 'first.md', directory)
+    assert initial['status'] == 'success'
+    asset = directory / initial['assets'][0]['filename']
+    original_png = asset.read_bytes()
+
+    result = extract_office(source('docx'), asset, directory)
+
+    assert asset.read_bytes() == original_png
+    assert result['status'] != 'success'
+
+
+def test_docx_literal_tilde_paragraph_preserves_picture_descriptions(tmp_path):
+    from lxml import etree
+    from markdown_images import unescape
+
+    def prepend_literal(name, data):
+        if name != 'word/document.xml':
+            return data
+        root = etree.fromstring(data)
+        word = '{' + root.nsmap['w'] + '}'
+        paragraph = etree.Element(word + 'p')
+        run = etree.SubElement(paragraph, word + 'r')
+        etree.SubElement(run, word + 't').text = '~~~'
+        root.find(word + 'body').insert(0, paragraph)
+        return etree.tostring(root)
+
+    revised = rewrite_package(source('docx'), tmp_path / 'literal.docx', prepend_literal)
+    output = tmp_path / 'described.md'
+    processor = StubProcessor(['Raster A', 'Raster B', 'Raster C'])
+
+    result = describe_office(revised, output, processor=processor)
+
+    assert result['status'] == 'success', result['errors']
+    markdown = unescape(output.read_text())
+    assert '~~~' in markdown.splitlines()
+    assert result['described_occurrences'] == markdown.count('Raster ') == 5
+    assert not list(iter_images(output.read_text()))
+
+
 def test_concurrent_conversions_share_only_exact_assets(tmp_path):
     def convert(index):
         extension = ['docx', 'pptx', 'xlsx'][index % 3]
