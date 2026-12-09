@@ -1,5 +1,11 @@
 """Office artifact validation, independent of conversion and vision providers."""
 from pathlib import Path
+import unicodedata
+
+
+def portable_path_key(path):
+    """Portable name identity; preserve original spelling in emitted paths."""
+    return unicodedata.normalize('NFC', unicodedata.normalize('NFC', str(path)).casefold())
 
 
 def _path_keys(path):
@@ -8,7 +14,7 @@ def _path_keys(path):
     This is a preflight check, not protection against concurrent path mutation.
     """
     path = Path(path)
-    keys = {('path', path.resolve())}
+    keys = {('path', portable_path_key(path.resolve()))}
     try:
         identity = path.stat()
     except FileNotFoundError:

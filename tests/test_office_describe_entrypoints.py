@@ -1000,7 +1000,13 @@ def make_literal_pptx(path, text, *, location='textbox', pictures=0, corrupt=Fal
         chart.has_title = True
         chart.chart_title.text_frame.text = text
     else:
-        shapes.add_textbox(0, 0, Inches(8), Inches(1)).text = text
+        box = shapes.add_textbox(0, 0, Inches(8), Inches(1))
+        if isinstance(text, tuple):
+            paragraph = box.text_frame.paragraphs[0]
+            for run in text:
+                paragraph.add_run().text = run
+        else:
+            box.text = text
     for index in range(pictures):
         picture = shapes.add_picture(str(MATERIAL / 'assets/image-a.png'), Inches(index), Inches(3))
         picture._element._nvXxPr.cNvPr.set('descr', 'Actual picture [')
@@ -1220,3 +1226,250 @@ def test_strict_ooxml_docx_note_namespace_keeps_expected_picture_counts(tmp_path
     assert report['manifest']['occurrences'][0]['alt'] == 'Strict note ['
     assert report['markdown'] == output.read_text() and output.read_text().count('Raster A') == 1
     assert len(vision['calls']) == 1 and local.read_bytes() == before
+
+
+@pytest.mark.parametrize(('output_name', 'report_name', 'linked_parent'), [
+    pytest.param('Final.md', 'FINAL.MD', False, id='case'),
+    pytest.param('caf\u00e9.md', 'cafe\u0301.md', False, id='unicode-normalization'),
+    pytest.param('Stra\u00dfe.md', 'STRASSE.MD', False, id='expanded-case-fold'),
+    pytest.param('Reports/Final.md', 'reports/Final.md', False, id='fresh-parent-case'),
+    pytest.param('real/Final.md', 'linked/FINAL.md', True, id='symlink-parent-and-case'),
+])
+def test_standalone_cli_rejects_fresh_equivalent_destinations(
+        tmp_path, monkeypatch, vision, capsys, output_name, report_name, linked_parent):
+    output = tmp_path / output_name
+    report = tmp_path / report_name
+    if linked_parent:
+        output.parent.mkdir()
+        report.parent.symlink_to(output.parent, target_is_directory=True)
+    before = set(tmp_path.iterdir())
+
+    class Unreadable:
+        def read(self, *args):
+            pytest.fail('Unsafe destinations must be rejected before prompt reads')
+
+    monkeypatch.setattr('sys.stdin', Unreadable())
+    monkeypatch.setattr('sys.argv', [
+        'office_pipeline.py', str(MATERIAL / 'embedded-images.docx'),
+        '--output', str(output), '--report', str(report), '--api-key', 'stub-key',
+        '--system-prompt-file', '-',
+    ])
+    assert office_pipeline.main() == 1
+    assert json.loads(capsys.readouterr().out)['errors'][0]['code'] == 'invalid_paths'
+    assert not output.exists() and not report.exists()
+    assert set(tmp_path.iterdir()) == before
+    assert vision['calls'] == vision['configs'] == []
+
+
+def test_standalone_cli_publishes_equal_leaf_names_in_distinct_directories(
+        tmp_path, monkeypatch, vision, capsys):
+    import docx_to_md
+
+    output = tmp_path / 'markdown' / 'Final.md'
+    report = tmp_path / 'reports' / 'Final.md'
+    monkeypatch.setattr('sys.argv', [
+        'office_pipeline.py', str(source(docx_to_md)),
+        '--output', str(output), '--report', str(report), '--api-key', 'stub-key',
+    ])
+    assert office_pipeline.main() == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {'status': 'success', 'errors': []}
+    check_success(output, report, docx_to_md)
+
+
+def test_docx_tracked_deletion_describes_only_visible_picture(tmp_path, vision):
+    local = tmp_path / 'revision.docx'
+    with ZipFile(MATERIAL / 'embedded-images.docx') as original, ZipFile(local, 'w') as revised:
+        for entry in original.infolist():
+            data = original.read(entry)
+            if entry.filename == 'word/document.xml':
+                root = etree.fromstring(data)
+                ns = {'w': root.nsmap['w']}
+                _visible, deleted, *others = root.xpath('//w:r[w:drawing]', namespaces=ns)
+                for run in others:
+                    run.getparent().remove(run)
+                revision = etree.Element(etree.QName(ns['w'], 'del'))
+                revision.set(etree.QName(ns['w'], 'id'), '1')
+                revision.set(etree.QName(ns['w'], 'author'), 'Reviewer')
+                deleted.getparent().replace(deleted, revision)
+                revision.append(deleted)
+                data = etree.tostring(root)
+            revised.writestr(entry, data)
+
+    output = tmp_path / 'out.md'
+    report = tmp_path / 'report.json'
+    result = office_pipeline._describe_and_publish(local, output, report=report, api_key='stub-key')
+    assert result['status'] == 'success', result['errors']
+    assert json.loads(report.read_text()) == result
+    assert result['described_occurrences'] == result['described_assets'] == 1
+    assert [call['asset'] for call in vision['calls']] == ['A']
+    assert result['markdown'] == output.read_text()
+    assert result['markdown'].count('Raster A') == 1
+
+
+@pytest.mark.parametrize('literal', [
+    pytest.param('~~~', id='bare-fence'),
+    pytest.param('~~~~python', id='long-fence-with-language'),
+    pytest.param('~~~ [example]', id='fence-restored-after-tokenization'),
+    pytest.param(('~', '~~', '~python'), id='fence-split-across-runs'),
+    pytest.param('~~', id='below-fence-length'),
+    pytest.param('Example: ~~~', id='inline-tildes'),
+])
+def test_pptx_literal_tilde_fence_preserves_six_descriptions(tmp_path, vision, literal):
+    import html
+    from inject_descriptions import inject_descriptions
+    from markdown_images import unescape
+    from office_images import extract_office
+
+    local = make_literal_pptx(tmp_path / 'tilde.pptx', literal, pictures=6)
+    if isinstance(literal, tuple):
+        literal = ''.join(literal)
+    extracted = tmp_path / 'extracted.md'
+    manifest = extract_office(local, extracted, tmp_path / 'assets')
+    assert manifest['status'] == 'success', manifest['errors']
+    assert json.loads(Path(str(extracted) + '.images.json').read_text()) == manifest
+    assert len(manifest['occurrences']) == len(list(iter_images(extracted.read_text()))) == 6
+    assert len(manifest['assets']) == 1
+    injected, count = inject_descriptions(str(extracted),
+        {manifest['assets'][0]['filename']: 'Raster A'}, format_style='auto')
+    assert count == injected.count('Raster A') == 6
+    assert literal in html.unescape(unescape(injected))
+    assert not list(iter_images(injected))
+
+    output = tmp_path / 'out.md'
+    report = tmp_path / 'report.json'
+    result = office_pipeline._describe_and_publish(local, output, report=report, api_key='stub-key')
+    assert result['status'] == 'success', result['errors']
+    assert json.loads(report.read_text()) == result
+    assert result['markdown'] == output.read_text()
+    assert result['described_occurrences'] == 6
+    assert result['described_assets'] == 1 and [call['asset'] for call in vision['calls']] == ['A']
+    assert not list(iter_images(result['markdown']))
+    markdown = html.unescape(unescape(result['markdown']))
+    assert literal in markdown
+    assert markdown.count('Raster A') == 6
+
+
+def test_authored_markdown_tilde_fence_still_hides_example_image():
+    markdown = '~~~~python\n![Example](hidden.png)\n~~~~\n![Picture](visible.png)\n'
+    assert [image.url for image in iter_images(markdown)] == ['visible.png']
+
+
+@pytest.mark.parametrize('runs', [
+    pytest.param(('~', '2026'), id='single-tilde'),
+    pytest.param(('~', '~~', '2026'), id='split-fence'),
+])
+def test_pptx_restores_literal_tilde_before_digit_run(tmp_path, vision, runs):
+    from markdown_images import unescape
+    from office_images import extract_office
+
+    local = make_literal_pptx(tmp_path / 'digits.pptx', runs, pictures=1)
+    extracted = tmp_path / 'extracted.md'
+    manifest = extract_office(local, extracted, tmp_path / 'assets')
+    assert manifest['status'] == 'success', manifest['errors']
+    assert len(list(iter_images(extracted.read_text()))) == len(manifest['occurrences']) == 1
+
+    output, report = tmp_path / 'final.md', tmp_path / 'report.json'
+    result = office_pipeline._describe_and_publish(local, output, report=report, api_key='stub-key')
+    assert result['status'] == 'success', result['errors']
+    assert json.loads(report.read_text()) == result
+    assert result['markdown'] == output.read_text()
+    assert result['described_occurrences'] == output.read_text().count('Raster A') == 1
+    assert [call['asset'] for call in vision['calls']] == ['A']
+    for markdown in (extracted.read_text(), output.read_text()):
+        assert 'office-text-' not in markdown
+        assert ''.join(runs) in unescape(markdown).splitlines()
+
+
+def test_docx_tracked_deleted_table_row_hides_pictures_and_note_reference(tmp_path, vision):
+    visible = ['visible 1', 'visible 2', 'visible 3', 'visible 4']
+    base = make_docx_notes(tmp_path / 'base.docx', 'footnote', ['hidden note'],
+                          body_alts=[*visible, 'hidden row', 'hidden run'])
+    with ZipFile(MATERIAL / 'embedded-images.docx') as fixture:
+        source = etree.fromstring(fixture.read('word/document.xml'))
+    # The second picture in the fixture uses asset B, distinct from visible A.
+    deleted_blip = source.xpath('//*[local-name()="blip"]')[1]
+
+    local = tmp_path / 'rows.docx'
+    with ZipFile(base) as original, ZipFile(local, 'w') as revised:
+        for entry in original.infolist():
+            data = original.read(entry)
+            if entry.filename == 'word/document.xml':
+                root = etree.fromstring(data)
+                word = etree.QName(root).namespace
+                qn = lambda tag: f'{{{word}}}{tag}'
+                body = root.find(qn('body'))
+                paragraphs = body.findall(qn('p'))
+                shown = paragraphs[1:5]
+                hidden_row, hidden_run, reference = paragraphs[5:]
+                for paragraph in (hidden_row, hidden_run):
+                    paragraph.find('.//' + deleted_blip.tag).attrib.update(deleted_blip.attrib)
+
+                def mark_deleted(parent, revision_id):
+                    return etree.SubElement(parent, qn('del'), {
+                        qn('id'): revision_id, qn('author'): 'Reviewer',
+                    })
+
+                table = etree.SubElement(body, qn('tbl'))
+                deleted = etree.SubElement(table, qn('tr'))
+                mark_deleted(etree.SubElement(deleted, qn('trPr')), '1')
+                hidden_cell = etree.SubElement(deleted, qn('tc'))
+                hidden_cell.extend((hidden_row, reference))
+                shown_row = etree.SubElement(table, qn('tr'))
+                shown_cell = etree.SubElement(shown_row, qn('tc'))
+                shown_cell.extend(shown[:2])
+                shown_cell.append(hidden_run)
+                run = hidden_run.find(qn('r'))
+                mark_deleted(hidden_run, '2').append(run)
+                etree.SubElement(shown_row, qn('tc')).extend(shown[2:])
+                data = etree.tostring(root)
+            revised.writestr(entry, data)
+
+    output, report = tmp_path / 'final.md', tmp_path / 'report.json'
+    result = office_pipeline._describe_and_publish(local, output, report=report, api_key='stub-key')
+    saved = json.loads(report.read_text())
+    assert saved == result
+    assert result['status'] == 'success', result['errors']
+    assert result['markdown'] == output.read_text()
+    assert [item['alt'] for item in saved['manifest']['occurrences']] == visible
+    assert saved['described_occurrences'] == output.read_text().count('Raster A') == 4
+    assert 'Raster B' not in output.read_text()
+    assert [call['asset'] for call in vision['calls']] == ['A']
+
+
+@pytest.mark.parametrize('kind', ['footnote', 'endnote'])
+@pytest.mark.parametrize('target', ['reference', 'picture'])
+@pytest.mark.parametrize('revision_tag', ['del', 'ins'])
+def test_docx_revisions_in_note_references_and_contents(tmp_path, vision, kind, target, revision_tag):
+    # Both references point to the same note. Its two pictures reuse one asset.
+    base = make_docx_notes(tmp_path / 'base.docx', kind, ['first', 'second'], references=2)
+    local = tmp_path / 'revision.docx'
+    part = 'word/document.xml' if target == 'reference' else f'word/{kind}s.xml'
+    element = kind + 'Reference' if target == 'reference' else 'drawing'
+    with ZipFile(base) as original, ZipFile(local, 'w') as revised:
+        for entry in original.infolist():
+            data = original.read(entry)
+            if entry.filename == part:
+                root = etree.fromstring(data)
+                word = etree.QName(root).namespace
+                run = root.findall(f'.//{{{word}}}{element}')[1].getparent()
+                revision = etree.Element(etree.QName(word, revision_tag))
+                revision.set(etree.QName(word, 'id'), '2')
+                revision.set(etree.QName(word, 'author'), 'Reviewer')
+                run.getparent().replace(run, revision)
+                revision.append(run)
+                data = etree.tostring(root)
+            revised.writestr(entry, data)
+
+    output = tmp_path / 'out.md'
+    report = tmp_path / 'report.json'
+    result = office_pipeline._describe_and_publish(local, output, report=report, api_key='stub-key')
+    assert result['status'] == 'success', result['errors']
+    assert json.loads(report.read_text()) == result
+    assert result['markdown'] == output.read_text()
+    assert result['described_assets'] == 1
+    references = 1 if (target, revision_tag) == ('reference', 'del') else 2
+    pictures = ['first'] if (target, revision_tag) == ('picture', 'del') else ['first', 'second']
+    expected = pictures * references
+    assert [o['alt'] for o in result['manifest']['occurrences']] == expected
+    assert result['described_occurrences'] == output.read_text().count('Raster A') == len(expected)
+    assert [call['asset'] for call in vision['calls']] == ['A']

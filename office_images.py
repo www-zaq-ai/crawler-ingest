@@ -243,7 +243,7 @@ class PictureInventory:
 
     def restore_text(self, markdown):
         # One pass: restoring literal text must not rescan earlier image payloads.
-        return re.sub(r'office-text-[0-9a-f]{32}-\d+',
+        return re.sub(r'office-text-[0-9a-f]{32}-[0-9]+-end',
                       lambda match: self.text_tokens.get(match[0], match[0]), markdown)
 
 
@@ -297,6 +297,20 @@ def _vml_picture_label(node):
     return label
 
 
+def _visible_word_nodes(root, namespace):
+    from lxml import etree
+
+    deletion = f'{{{namespace}}}del'
+    row = f'{{{namespace}}}tr'
+    row_deletion = f'{{{namespace}}}trPr/{deletion}'
+    walker = etree.iterwalk(root, events=('start',))
+    for _, node in walker:
+        if node.tag == deletion or (node.tag == row and node.find(row_deletion) is not None):
+            walker.skip_subtree()
+        else:
+            yield node
+
+
 def _safe_labels(source, extension):
     """Tokenize source picture labels and inventory expected occurrences.
 
@@ -348,14 +362,18 @@ def _safe_labels(source, extension):
                     if node.tag not in {'{' + A + '}t',
                             '{http://schemas.openxmlformats.org/drawingml/2006/chart}v'}:
                         continue
-                    if node.text and any(char in node.text for char in '![]\\`<>'):
-                        token = f'office-text-{nonce}-{len(text_tokens) + 1}'
-                        text_tokens[token] = escape_text(node.text)
+                    # Tokenize even a single tilde: adjacent runs can form a
+                    # fence when joined. Escape tildes on restoration so later
+                    # Markdown scans still see the pictures after that line.
+                    if node.text and any(char in node.text for char in '![]\\`<>~'):
+                        # The terminator keeps digits in the next run outside the token.
+                        token = f'office-text-{nonce}-{len(text_tokens) + 1}-end'
+                        text_tokens[token] = escape_text(node.text).replace('~', r'\~')
                         node.text = token
             replacements[name] = etree.tostring(root)
-        def counts(root):
+        def counts(nodes):
             result = Counter()
-            for node in root.iter():
+            for node in nodes:
                 if node in picture_counts:
                     token, count = picture_counts[node]
                     result[token] += count
@@ -363,7 +381,12 @@ def _safe_labels(source, extension):
         if parts:
             main = roots[parts['main']]
             word = etree.QName(main).namespace
-            expected = counts(main)
+            expected = counts(_visible_word_nodes(main, word))
+            references = {f'{{{word}}}{kind}Reference': []
+                          for kind in ('footnote', 'endnote')}
+            for node in _visible_word_nodes(main, word):
+                if node.tag in references:
+                    references[node.tag].append(node.get(f'{{{word}}}id'))
             for kind in ('footnote', 'endnote'):
                 notes = roots.get(parts[kind])
                 if notes is None:
@@ -371,14 +394,14 @@ def _safe_labels(source, extension):
                 note_word = etree.QName(notes).namespace
                 by_id = {note.get('{' + note_word + '}id'): note for note in notes
                          if note.get('{' + note_word + '}type') not in {'separator', 'continuationSeparator'}}
-                for reference in main.iter('{' + word + '}' + kind + 'Reference'):
-                    note = by_id.get(reference.get('{' + word + '}id'))
+                for reference_id in references[f'{{{word}}}{kind}Reference']:
+                    note = by_id.get(reference_id)
                     if note is not None:
-                        expected.update(counts(note))
+                        expected.update(counts(_visible_word_nodes(note, note_word)))
         else:
             expected = Counter()
             for slide in slides:
-                expected.update(counts(roots[slide]))
+                expected.update(counts(roots[slide].iter()))
         buffer = _rewrite_zip(package, replacements)
     return buffer, PictureInventory(labels, expected, text_tokens)
 
