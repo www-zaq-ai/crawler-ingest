@@ -1528,3 +1528,31 @@ def test_docx_cli_keeps_picture_syntax_in_word_text_literal(
     assert re.findall(r'Raster ([A-C])\b', markdown) == expected
     assert [call['asset'] for call in vision['calls']] == unique
     assert len(vision['configs']) == int(with_pictures)
+
+
+@pytest.mark.parametrize('destination', ['markdown', 'report'])
+def test_prompt_file_is_protected_from_publication(converter, tmp_path, destination):
+    output = tmp_path / 'output.md'
+    report = tmp_path / 'report.json'
+    prompt = output if destination == 'markdown' else report
+    prompt.write_text('Original prompt')
+    assert not converter.convert_file(source(converter), output, describe_images=True,
+                                      report=report, system_prompt_file=prompt)
+    assert prompt.read_text() == 'Original prompt'
+    assert set(tmp_path.iterdir()) == {prompt}
+
+
+def test_folder_protects_prompt_before_processing_first_file(converter, tmp_path):
+    inputs = tmp_path / 'inputs'
+    outputs = tmp_path / 'outputs'
+    inputs.mkdir()
+    outputs.mkdir()
+    original = source(converter)
+    for stem in ('a', 'b'):
+        shutil.copyfile(original, inputs / (stem + original.suffix))
+    prompt = outputs / 'b.md.result.json'
+    prompt.write_text('Original prompt')
+    with pytest.raises(ValueError, match='artifact paths'):
+        converter.process_folder(inputs, outputs, describe_images=True, system_prompt_file=prompt)
+    assert set(outputs.iterdir()) == {prompt}
+    assert prompt.read_text() == 'Original prompt'

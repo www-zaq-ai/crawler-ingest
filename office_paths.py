@@ -28,11 +28,13 @@ def _path_keys(path):
     return keys
 
 
-def validate_artifact_paths(sources, artifacts, *, images_dir=None):
+def validate_artifact_paths(sources, artifacts, *, images_dir=None, system_prompt_file=None):
     """Reject aliases before writes, including unsafe failure-report paths."""
     protected = set()
     for source in sources:
         protected.update(_path_keys(source))
+    if system_prompt_file is not None and str(system_prompt_file) != '-':
+        protected.update(_path_keys(system_prompt_file))
     for artifact in artifacts:
         keys = _path_keys(artifact)
         if keys & protected:

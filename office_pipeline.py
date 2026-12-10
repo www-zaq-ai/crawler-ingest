@@ -198,7 +198,7 @@ def _failed_outcome(code, message):
 
 
 def _folder_office_paths(files, input_folder, output_folder, report_folder=None,
-                         *, describe_images=False, images_dir=None):
+                         *, describe_images=False, images_dir=None, system_prompt_file=None):
     """Allocate the whole batch before writes, preserving ordinary names.
 
     Reserve noncolliding stem names first, then use full names for collisions.
@@ -232,7 +232,7 @@ def _folder_office_paths(files, input_folder, output_folder, report_folder=None,
                    else Path(str(output) + suffix))
         paths[path] = (output, sidecar)
         artifacts.extend((output, sidecar))
-    validate_artifact_paths(files, artifacts, images_dir=images_dir)
+    validate_artifact_paths(files, artifacts, images_dir=images_dir, system_prompt_file=system_prompt_file)
     return paths
 
 
@@ -285,7 +285,7 @@ def _describe_and_publish(source, output, *, images_dir=None, report=None,
     source, output = Path(source), Path(output)
     report = Path(report) if report is not None else Path(str(output) + '.result.json')
     try:
-        validate_artifact_paths([source], [output, report])
+        validate_artifact_paths([source], [output, report], system_prompt_file=system_prompt_file)
     except (OSError, ValueError) as exc:
         # Do not let reporting an invalid path overwrite a protected file.
         return _failed_outcome('invalid_paths', str(exc))

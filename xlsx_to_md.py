@@ -131,7 +131,8 @@ def process_folder(
     if describe_images or images_dir is not None:
         from office_pipeline import _folder_office_paths
         office_paths = _folder_office_paths(files, input_folder, output_folder,
-            report_folder, describe_images=describe_images, images_dir=images_dir)
+            report_folder, describe_images=describe_images, images_dir=images_dir,
+            system_prompt_file=description_options.get('system_prompt_file'))
     success, failed = 0, 0
 
     for file_path in files:
