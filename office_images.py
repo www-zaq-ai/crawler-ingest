@@ -5,9 +5,10 @@ The caller owns images_dir and the Markdown/JSON outputs.
 import base64
 import binascii
 from collections import Counter
+import csv
 from dataclasses import dataclass, field
 import hashlib
-from io import BytesIO
+from io import BytesIO, StringIO
 import json
 import mimetypes
 import os
@@ -517,7 +518,9 @@ def _xlsx(extraction, source, converter, tables):
             part = rels[relationship_id]
             name = sheet.get('name')
             html = sheets[name].to_html(index=False)
-            table = converter.convert_stream(BytesIO(html.encode('utf-8')), stream_info=StreamInfo(extension='.html')).text_content.strip()
+            # Escape text within the HTML cells before Markdownify emits table delimiters.
+            table = converter.convert_stream(BytesIO(html.encode('utf-8')),
+                stream_info=StreamInfo(extension='.html'), escape_misc=True).text_content.strip()
             section = f'## {escape_text(name)}\n{tables.protect(table)}\n\n'
             sheet_rels = _relationships(package, part)
             pictures = []
@@ -572,6 +575,35 @@ def _xlsx(extraction, source, converter, tables):
     return ''.join(sections).strip()
 
 
+def _csv_table(source):
+    from charset_normalizer import from_bytes
+
+    content = from_bytes(Path(source).read_bytes()).best()
+    if content is None:
+        raise ValueError('Could not determine CSV encoding')
+    rows = csv.reader(StringIO(str(content), newline=''))
+    header = next(rows, None)
+    if header is None:
+        return ''
+
+    # Match MarkItDown's CSV table shape, escaping fields before joining them.
+    def render_cell(value):
+        if '![' in value or any(delimiter in value for delimiter in ('|', '\r', '\n')):
+            return escape_text(value)
+        return value
+
+    width = len(header)
+    lines = [
+        ' | '.join(map(render_cell, header)),
+        ' | '.join(['---'] * width),
+    ]
+    for row in rows:
+        fields = list(map(render_cell, row[:width]))
+        fields.extend([''] * (width - len(fields)))
+        lines.append(' | '.join(fields))
+    return '\n'.join(f'| {line} |' for line in lines)
+
+
 def extract_office(source, output, images_dir, converter=None, *, protected_tables=None):
     """Write extraction Markdown and <output>.images.json; return that manifest.
 
@@ -607,7 +639,7 @@ def extract_office(source, output, images_dir, converter=None, *, protected_tabl
             markdown = extraction.rewrite(markdown, inventory.labels, originals, inventory.expected)
             markdown = inventory.restore_text(markdown)
         elif extension == '.csv':
-            markdown = tables.protect(converter.convert(str(source)).text_content)
+            markdown = tables.protect(_csv_table(source))
         else:
             raise ValueError(f'Office image extraction does not support {extension}')
         return extraction.finish(markdown, tables if protected_tables is None else None)

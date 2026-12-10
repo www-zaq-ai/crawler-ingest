@@ -1,4 +1,5 @@
 """Issue #13: supported converter entry points, with real Office packages."""
+import csv
 import importlib
 from io import StringIO
 import json
@@ -6,7 +7,9 @@ from pathlib import Path
 import shutil
 from zipfile import ZipFile
 
+from bs4 import BeautifulSoup
 from lxml import etree
+from markdown_it import MarkdownIt
 from PIL import Image
 import pytest
 
@@ -298,10 +301,57 @@ def test_folder_reports_do_not_collide_for_spreadsheet_stems(tmp_path, vision, t
     assert xlsx_to_md.process_folder(inputs, output, describe_images=True,
         api_key='stub-key') == {'total': 2, 'success': 2, 'failed': 0}
     assert (output / 'same.csv.md').exists() and (output / 'same.xlsx.md').exists()
-    assert literal in (output / 'same.csv.md').read_text()
+    html = MarkdownIt().enable('table').render((output / 'same.csv.md').read_text())
+    cell = BeautifulSoup(html, 'html.parser').select_one('td')
+    assert cell.get_text() == literal and cell.find('img') is None
     reports = sorted(output.glob('*.result.json'))
     assert len(reports) == 2 and all(json.loads(path.read_text())['status'] == 'success' for path in reports)
     assert not list(temporary.iterdir())
+
+
+@pytest.mark.parametrize(('extension', 'pictures'), [('csv', 0), ('xlsx', 0), ('xlsx', 1)])
+@pytest.mark.parametrize('describe', [False, True])
+def test_spreadsheet_image_example_renders_as_cell_text(
+        tmp_path, vision, extension, pictures, describe):
+    import xlsx_to_md
+
+    source_path = tmp_path / f'example.{extension}'
+    rows = [
+        ['Documentation', 'Count ![legend](legend.png)'],
+        ['![example](diagram.png)', '1'],
+        ['![two | panels](<diagram 2.png>)', '2'],
+    ]
+    if extension == 'csv':
+        with source_path.open('w', encoding='utf-8', newline='') as stream:
+            csv.writer(stream).writerows(rows)
+    else:
+        from openpyxl import Workbook
+        from openpyxl.drawing.image import Image as SpreadsheetImage
+
+        workbook = Workbook()
+        for row in rows:
+            workbook.active.append(row)
+        if pictures:
+            workbook.active.add_image(SpreadsheetImage(MATERIAL / EXPECTED['assets']['A']['path']), 'A5')
+        workbook.save(source_path)
+
+    output = tmp_path / 'final.md'
+    report = tmp_path / 'result.json'
+    options = dict(describe_images=True, report=report, api_key='stub-key') if describe else {
+        'images_dir': tmp_path / 'assets',
+    }
+    assert xlsx_to_md.convert_file(source_path, output, **options)
+    markdown = output.read_text()
+    html = MarkdownIt().enable('table').render(markdown)
+    document = BeautifulSoup(html, 'html.parser')
+    assert [[cell.get_text() for cell in row.select('th, td')]
+            for row in document.select('tr')] == rows
+    assert not document.select('table img, table a')
+    assert len(document.select('img')) == (0 if describe else pictures)
+    if describe:
+        assert json.loads(report.read_text())['described_occurrences'] == pictures
+        assert len(vision['calls']) == pictures
+        assert ('Raster A' in document.get_text()) == bool(pictures)
 
 
 @pytest.mark.parametrize('fail_target', ['report', 'markdown'])

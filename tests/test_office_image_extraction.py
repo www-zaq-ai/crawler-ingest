@@ -13,6 +13,8 @@ import sys
 from urllib.parse import unquote, urlsplit
 from zipfile import ZipFile
 
+from bs4 import BeautifulSoup
+from markdown_it import MarkdownIt
 from PIL import Image
 import pytest
 
@@ -32,6 +34,13 @@ def pixel_identity(path):
     with Image.open(path) as image:
         image.load()  # Fail for invalid/truncated extracted bytes.
         return image.size, hashlib.sha256(image.convert("RGB").tobytes()).hexdigest()
+
+
+def assert_literal_cell(markdown, literal):
+    html = MarkdownIt().enable("table").render(markdown)
+    document = BeautifulSoup(html, "html.parser")
+    assert sum(cell.get_text() == literal for cell in document.select("td")) == 1
+    assert not document.select("table img")
 
 
 @pytest.mark.parametrize("extension", ["docx", "pptx", "xlsx"])
@@ -86,8 +95,7 @@ def test_office_extracts_real_assets_and_describes_every_occurrence(extension, t
     )
     markdown = markdown_path.read_text()
     if extension == "xlsx":
-        assert markdown.count(literal) == 1
-        markdown = markdown.replace(literal, "")  # Inspect only the actual drawings below.
+        assert_literal_cell(markdown, literal)
     references = list(IMAGE.finditer(markdown))
     assert len(references) == len(expected["occurrences"]), (
         "Every picture occurrence must survive, including repeats and image-only content"
@@ -147,10 +155,8 @@ def test_office_extracts_real_assets_and_describes_every_occurrence(extension, t
     )
     assert replacements == len(expected["occurrences"])
     if extension == "xlsx":
-        assert final.count(literal) == 1
-        assert not IMAGE.search(final.replace(literal, ""))
-    else:
-        assert not IMAGE.search(final)
+        assert_literal_cell(final, literal)
+    assert not IMAGE.search(final)
     assert "data:image/" not in final and "base64" not in final
     for key, asset in EXPECTED["assets"].items():
         assert final.count(asset["stub_description"]) == found.count(key)
