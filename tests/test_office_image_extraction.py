@@ -64,9 +64,19 @@ def test_office_extracts_real_assets_and_describes_every_occurrence(extension, t
     # Spaces exercise URL encoding. All generated artifacts belong to tmp_path.
     markdown_path = tmp_path / "converted.md"
     images_dir = tmp_path / "image assets"
+    source = MATERIAL / filename
+    if extension == "xlsx":
+        literal = f"![example](image%20assets/image-{EXPECTED['assets']['A']['sha256']}.png)"
+        source = tmp_path / filename
+        with ZipFile(MATERIAL / filename) as original, ZipFile(source, "w") as modified:
+            for entry in original.infolist():
+                data = original.read(entry)
+                if entry.filename == "xl/worksheets/sheet1.xml":
+                    data = data.replace(b">TABLE<", f">{literal}<".encode())
+                modified.writestr(entry, data)
     result = subprocess.run(
         [sys.executable, str(ROOT / f"{extension}_to_md.py"),
-         str(MATERIAL / filename), "--output", str(markdown_path),
+         str(source), "--output", str(markdown_path),
          "--images-dir", str(images_dir)],
         cwd=tmp_path, capture_output=True, text=True, timeout=60,
     )
@@ -75,6 +85,9 @@ def test_office_extracts_real_assets_and_describes_every_occurrence(extension, t
         f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
     markdown = markdown_path.read_text()
+    if extension == "xlsx":
+        assert markdown.count(literal) == 1
+        markdown = markdown.replace(literal, "")  # Inspect only the actual drawings below.
     references = list(IMAGE.finditer(markdown))
     assert len(references) == len(expected["occurrences"]), (
         "Every picture occurrence must survive, including repeats and image-only content"
@@ -133,7 +146,11 @@ def test_office_extracts_real_assets_and_describes_every_occurrence(extension, t
         output_file=str(tmp_path / "described.md"), format_style="inline",
     )
     assert replacements == len(expected["occurrences"])
-    assert not IMAGE.search(final)
+    if extension == "xlsx":
+        assert final.count(literal) == 1
+        assert not IMAGE.search(final.replace(literal, ""))
+    else:
+        assert not IMAGE.search(final)
     assert "data:image/" not in final and "base64" not in final
     for key, asset in EXPECTED["assets"].items():
         assert final.count(asset["stub_description"]) == found.count(key)

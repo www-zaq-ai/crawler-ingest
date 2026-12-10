@@ -292,11 +292,13 @@ def test_folder_reports_do_not_collide_for_spreadsheet_stems(tmp_path, vision, t
     inputs = tmp_path / 'input'
     inputs.mkdir()
     shutil.copyfile(source(xlsx_to_md), inputs / 'same.xlsx')
-    (inputs / 'same.csv').write_text('Item,Count\nKeep,2\n')
+    literal = '![example](diagram.png)'
+    (inputs / 'same.csv').write_text(f'Item,Count\n{literal},2\n')
     output = tmp_path / 'out'
     assert xlsx_to_md.process_folder(inputs, output, describe_images=True,
         api_key='stub-key') == {'total': 2, 'success': 2, 'failed': 0}
     assert (output / 'same.csv.md').exists() and (output / 'same.xlsx.md').exists()
+    assert literal in (output / 'same.csv.md').read_text()
     reports = sorted(output.glob('*.result.json'))
     assert len(reports) == 2 and all(json.loads(path.read_text())['status'] == 'success' for path in reports)
     assert not list(temporary.iterdir())
