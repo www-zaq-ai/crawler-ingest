@@ -3,6 +3,10 @@ from pathlib import Path
 import unicodedata
 
 
+def manifest_path(output_path):
+    return Path(str(output_path) + '.images.json')
+
+
 def portable_path_key(path):
     """Portable name identity; preserve original spelling in emitted paths."""
     return unicodedata.normalize('NFC', unicodedata.normalize('NFC', str(path)).casefold())

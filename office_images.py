@@ -23,18 +23,14 @@ from zipfile import ZipFile, is_zipfile
 
 from PIL import Image, UnidentifiedImageError
 
-from markdown_images import escape_text, iter_images
-from office_paths import validate_artifact_paths
+from markdown_images import SpreadsheetTables, escape_text, iter_images
+from office_paths import manifest_path, validate_artifact_paths
 
 R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 A = 'http://schemas.openxmlformats.org/drawingml/2006/main'
 XDR = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing'
 S = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 SLIDE_MARKERS = re.compile(r'(?m)^<!-- Slide number: (\d+) -->')
-
-
-def manifest_path(output_path):
-    return Path(str(output_path) + '.images.json')
 
 
 def stage_write(path, data):
@@ -215,7 +211,7 @@ class Extraction:
                                             'message': 'Converted pictures exceed the source inventory'})
         return ''.join(output)
 
-    def finish(self, markdown):
+    def finish(self, markdown, tables=None):
         # Validate actual image references, not marker strings in source prose.
         # Counts matter: exact duplicate assets still have distinct occurrences.
         expected = Counter(o['url'] for o in self.manifest['occurrences'] if 'url' in o)
@@ -226,6 +222,9 @@ class Extraction:
                 'code': code, 'message': 'Image destinations do not match extracted occurrences'})
         if self.manifest['errors']:
             self.manifest['status'] = 'partial' if any(a['status'] == 'ready' for a in self.manifest['assets']) else 'failed'
+        if tables is not None:
+            self.manifest['spreadsheet_tables'] = tables.fingerprints()
+            markdown = tables.restore(markdown)
         atomic_write(self.output, markdown.encode('utf-8'))
         atomic_write(manifest_path(self.output), json.dumps(self.manifest, indent=2, ensure_ascii=False).encode('utf-8'))
         return self.manifest
@@ -496,7 +495,7 @@ def _cell(marker):
     return f"{get_column_letter(int(marker.find(f'{{{XDR}}}col').text) + 1)}{int(marker.find(f'{{{XDR}}}row').text) + 1}"
 
 
-def _xlsx(extraction, source, converter):
+def _xlsx(extraction, source, converter, tables):
     import pandas as pd
     from markitdown import StreamInfo
     # Same cell conversion as pinned MarkItDown, but worksheet identity remains
@@ -519,7 +518,7 @@ def _xlsx(extraction, source, converter):
             name = sheet.get('name')
             html = sheets[name].to_html(index=False)
             table = converter.convert_stream(BytesIO(html.encode('utf-8')), stream_info=StreamInfo(extension='.html')).text_content.strip()
-            section = f'## {escape_text(name)}\n{table}\n\n'
+            section = f'## {escape_text(name)}\n{tables.protect(table)}\n\n'
             sheet_rels = _relationships(package, part)
             pictures = []
             for drawing in ET.fromstring(package.read(part)).iter(f'{{{S}}}drawing'):
@@ -573,11 +572,12 @@ def _xlsx(extraction, source, converter):
     return ''.join(sections).strip()
 
 
-def extract_office(source, output, images_dir, converter=None):
+def extract_office(source, output, images_dir, converter=None, *, protected_tables=None):
     """Write extraction Markdown and <output>.images.json; return that manifest.
 
     Partial/fatal failures are explicit in the manifest; no asset is deleted.
     Caller output paths must be distinct for simultaneous conversions.
+    A caller supplying protected_tables restores the tables after image injection.
     """
     extraction = Extraction(source, output, images_dir)
     try:
@@ -594,8 +594,11 @@ def extract_office(source, output, images_dir, converter=None):
         extension = Path(source).suffix.lower()
         if extension in {'.docx', '.pptx', '.xlsx'} and not is_zipfile(source):
             raise ValueError('Expected an OOXML ZIP package')
+        tables = protected_tables
+        if extension in {'.xlsx', '.csv'} and tables is None:
+            tables = SpreadsheetTables()
         if extension == '.xlsx':
-            markdown = _xlsx(extraction, source, converter)
+            markdown = _xlsx(extraction, source, converter, tables)
         elif extension in {'.docx', '.pptx'}:
             stream, originals = _pptx_input(source) if extension == '.pptx' else (None, {})
             stream, inventory = _safe_labels(stream or source, extension)
@@ -604,10 +607,10 @@ def extract_office(source, output, images_dir, converter=None):
             markdown = extraction.rewrite(markdown, inventory.labels, originals, inventory.expected)
             markdown = inventory.restore_text(markdown)
         elif extension == '.csv':
-            markdown = converter.convert(str(source)).text_content
+            markdown = tables.protect(converter.convert(str(source)).text_content)
         else:
             raise ValueError(f'Office image extraction does not support {extension}')
-        return extraction.finish(markdown)
+        return extraction.finish(markdown, tables if protected_tables is None else None)
     except _AssetPathError as exc:
         # A canonical PNG can alias either output. Skip both publications.
         extraction.manifest.update(status='failed')

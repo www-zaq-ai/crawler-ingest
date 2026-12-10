@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 from inject_descriptions import inject_descriptions
-from markdown_images import iter_images
+from markdown_images import SpreadsheetTables, iter_images
 from office_images import atomic_write, extract_office, stage_write
 from office_paths import portable_path_key, validate_artifact_paths
 
@@ -46,7 +46,12 @@ def describe_office(source, output=None, *, processor=None, api_key=None,
             root = Path(temporary)
             markdown_path = root / 'extracted.md'
             images = root / 'images'
-            manifest = extract_office(source, markdown_path, images)
+            tables = None
+            if Path(source).suffix.lower() in {'.csv', '.xlsx'}:
+                tables = SpreadsheetTables()
+                manifest = extract_office(source, markdown_path, images, protected_tables=tables)
+            else:
+                manifest = extract_office(source, markdown_path, images)
             result['manifest'] = manifest
             result['errors'].extend(manifest['errors'])
             if not markdown_path.exists():
@@ -99,6 +104,8 @@ def describe_office(source, output=None, *, processor=None, api_key=None,
             if any(iter_images(final)):
                 result['errors'].append({'code': 'incomplete_injection', 'message': 'Image references or embedded image payloads remain'})
                 return result
+            if tables is not None:
+                final = tables.restore(final)
             if output is not None:
                 atomic_write(output, final.encode('utf-8'))
             result.update(status='success', markdown=final)

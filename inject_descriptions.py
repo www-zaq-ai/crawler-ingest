@@ -11,7 +11,21 @@ from pathlib import Path
 from typing import Dict, Optional
 from urllib.parse import unquote, urlsplit
 
-from markdown_images import MarkdownImage, escape_text, iter_images
+from markdown_images import MarkdownImage, SpreadsheetTables, escape_text, iter_images
+from office_paths import manifest_path
+
+
+def _spreadsheet_tables(md_path):
+    try:
+        with manifest_path(md_path).open(encoding='utf-8') as stream:
+            manifest = json.load(stream)
+    except (OSError, ValueError):
+        return None
+    if isinstance(manifest, dict):
+        tables = manifest.get('spreadsheet_tables')
+        if manifest.get('source_format') in ('xlsx', 'csv') and isinstance(tables, dict):
+            return tables
+    return None
 
 
 def load_descriptions(json_file: str) -> Dict[str, str]:
@@ -57,6 +71,11 @@ def inject_descriptions(md_file: str, descriptions: Dict[str, str],
     
     with open(md_path, 'r', encoding='utf-8') as f:
         content = f.read()
+    fingerprints = _spreadsheet_tables(md_path)
+    tables = None
+    if fingerprints is not None:
+        tables = SpreadsheetTables()
+        content = tables.protect_markdown(content, fingerprints)
     
     replacement_count = 0
     
@@ -115,7 +134,7 @@ def inject_descriptions(md_file: str, descriptions: Dict[str, str],
     
     # Replace images with descriptions
     pieces, cursor = [], 0
-    if format_style == 'auto':
+    if format_style == 'auto' or tables is not None:
         images = iter_images(content)
     else:
         # Keep PDF/legacy matching and formatting unchanged. The Office pipeline
@@ -130,6 +149,8 @@ def inject_descriptions(md_file: str, descriptions: Dict[str, str],
     
     # Clean up excessive blank lines
     modified_content = re.sub(r'\n{4,}', '\n\n\n', modified_content)
+    if tables is not None:
+        modified_content = tables.restore(modified_content)
     
     # Write output
     if output_file:
