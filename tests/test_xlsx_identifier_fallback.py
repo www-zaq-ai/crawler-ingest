@@ -4,10 +4,10 @@ These expectations are independent of the streaming implementation. Each case
 publishes a real workbook, including a successful sibling worksheet.
 """
 
-from openpyxl import Workbook
 import pytest
 
 import xlsx_to_md
+from xlsx_test_workbooks import write_identifier_workbook
 
 
 POSITIVE = "18446744073709551616"
@@ -17,17 +17,7 @@ NEGATIVE = "-9223372036854775809"
 def assert_published(tmp_path, values, cells):
     source = tmp_path / "identifiers.xlsx"
     output = source.with_suffix(".md")
-    book = Workbook()
-    sheet = book.active
-    sheet.title = "Identifiers"
-    sheet.append(["identifier", "keep"])
-    for value in values:
-        sheet.append([value, 1])  # Keep missing cells, including trailing ones.
-    sibling = book.create_sheet("Control")
-    sibling.append(["value"])
-    sibling.append([7])
-    book.save(source)
-    book.close()
+    write_identifier_workbook(source, values, title="Identifiers")
     output.write_bytes(b"previous output")
 
     assert xlsx_to_md.convert_file(source, output, quiet=True)
@@ -121,3 +111,9 @@ def test_range_and_signed_zero_controls(tmp_path, values, cells):
 ])
 def test_boolean_retry_and_equal_integer_objects(tmp_path, values, cells):
     assert_published(tmp_path, values, cells)
+
+
+@pytest.mark.parametrize("digits", [310, 5000])
+def test_oversized_text_identifier_preserves_workbook(tmp_path, digits):
+    identifier = "9" * digits
+    assert_published(tmp_path, [identifier, "text"], [identifier, "text"])

@@ -18,18 +18,7 @@ ROOT = Path("/source")
 CGROUP = Path("/sys/fs/cgroup")
 FIXTURE = ROOT / "tests/fixtures/xlsx_memory_30000x10.xlsx"
 EXPECTED = ROOT / "tests/fixtures/xlsx_memory_30000x10.expected.md"
-WORKER = r'''
-import json, resource, sys, time
-from pathlib import Path
-started = time.perf_counter()
-from xlsx_to_md import convert_file
-success = convert_file(Path(sys.argv[1]), Path(sys.argv[2]), quiet=True)
-elapsed = time.perf_counter() - started
-peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
-if not success:
-    raise SystemExit("Conversion failed")
-print(json.dumps({"peak_rss_bytes": peak, "elapsed_seconds_including_import": elapsed}))
-'''
+WORKER = ROOT / "benchmarks/xlsx-memory/measure_worker.py"
 
 
 def cgroup_number(name):
@@ -52,7 +41,7 @@ def main():
     with TemporaryDirectory() as directory:
         outputs = [Path(directory) / f"worker-{number}.md" for number in range(3)]
         started = time.perf_counter()
-        workers = [subprocess.Popen([sys.executable, "-c", WORKER, str(FIXTURE), str(output)],
+        workers = [subprocess.Popen([sys.executable, str(WORKER), str(ROOT), str(FIXTURE), str(output)],
                                     cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                    for output in outputs]
         results = [worker.communicate(timeout=180) for worker in workers]

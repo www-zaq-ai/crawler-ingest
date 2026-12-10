@@ -9,10 +9,10 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
-import resource
-import sys
 from tempfile import TemporaryDirectory
 import time
+
+from measure_worker import peak_rss_bytes
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -20,16 +20,14 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("module", type=Path, help="Extracted baseline xlsx_to_md.py")
 parser.add_argument("--revision", required=True, help="Revision of the extracted module")
 parser.add_argument("--report", type=Path,
-                    default=ROOT / ".benchmark-results/work-hb3/baseline-stages.json")
+                    default=ROOT / ".benchmark-results/xlsx-memory/baseline-stages.json")
 args = parser.parse_args()
 stages = []
 started = time.perf_counter()
 
 
 def checkpoint(stage):
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    peak_bytes = peak if sys.platform == "darwin" else peak * 1024
-    stages.append({"stage": stage, "peak_rss_mib": peak_bytes / 1048576,
+    stages.append({"stage": stage, "peak_rss_mib": peak_rss_bytes() / 1048576,
                    "elapsed_seconds": time.perf_counter() - started})
 
 

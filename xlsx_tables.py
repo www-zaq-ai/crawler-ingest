@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 import math
 import re
+from sys import float_info
 from typing import TextIO
 
 
@@ -21,6 +22,8 @@ _NA = {"", "#N/A", "#N/A N/A", "#NA", "-1.#IND", "-1.#QNAN", "-NaN",
 # Unicode digit strings are identifiers and must retain their original spelling.
 _NUMBER = re.compile(r"[+-]?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|inf(?:inity)?)\Z", re.I | re.ASCII)
 _INTEGER = re.compile(r"[+-]?\d+\Z", re.ASCII)
+# Integer-to-float conversion overflows at half an ULP above the largest float.
+_FLOAT_OVERFLOW_DIGITS = str(int(float_info.max) + int(math.ulp(float_info.max)) // 2)
 _ASCII_WHITESPACE = " \t\r\n\v\f"
 _ERROR_HEADER = float("nan")
 _TRUE = {"True", "TRUE", "true"}
@@ -51,8 +54,16 @@ def _numeric(value):
         return value
     if isinstance(value, str):
         text = value.strip(_ASCII_WHITESPACE)
+        if _INTEGER.fullmatch(text):
+            if len(text) < len(_FLOAT_OVERFLOW_DIGITS):
+                return int(text)
+            digits = text.lstrip("+-0")
+            if (len(digits), digits) >= (len(_FLOAT_OVERFLOW_DIGITS), _FLOAT_OVERFLOW_DIGITS):
+                return None
+            number = int(digits or "0")
+            return -number if text.startswith("-") else number
         if _NUMBER.fullmatch(text):
-            return int(text) if _INTEGER.fullmatch(text) else float(text)
+            return float(text)
     return None
 
 
@@ -214,18 +225,22 @@ def _headers(values, width):
     # Reserve explicit suffixes before deduplicating (a,a,a.1 -> a,a.2,a.1).
     reserved = set(names)
     used = set()
+    next_suffix = {}
     result = [None] * width
     # Explicit names take priority over names assigned to blank header cells.
     unnamed = {i for i in range(width) if i >= len(values) or values[i] is None}
     for index in sorted(range(width), key=lambda i: i in unnamed):
         name = names[index]
         candidate = name
-        suffix = 1
         if candidate in used:
-            candidate = f"{name}.{suffix}"
+            # Equal typed names can have different suffix prefixes (1 and True).
+            base = str(name)
+            suffix = next_suffix.get(base, 1)
+            candidate = f"{base}.{suffix}"
             while candidate in reserved or candidate in used:
                 suffix += 1
-                candidate = f"{name}.{suffix}"
+                candidate = f"{base}.{suffix}"
+            next_suffix[base] = suffix + 1
         used.add(candidate)
         result[index] = _cell_text(candidate)
     return result
@@ -284,7 +299,7 @@ def write_xlsx_markdown(input_path, output: TextIO):
             for index, sheet in enumerate(workbook.worksheets):
                 if index:
                     output.write("\n\n")
-                output.write(f"## {sheet.title}\n")
+                output.write(f"## {sheet.title.rstrip()}\n")
                 _write_sheet(sheet, output)
         finally:
             workbook.close()

@@ -10,41 +10,13 @@ import sys
 
 import pytest
 
+from xlsx_memory_helpers import environment_metadata
+
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests/fixtures/xlsx_memory_30000x10.xlsx"
 EXPECTED = ROOT / "tests/fixtures/xlsx_memory_30000x10.expected.md"
-
-# A new interpreter isolates conversion from pytest's imports and fixture setup.
-# Capture the OS high-water mark before inspecting the output or collecting metadata.
-WORKER = r'''
-import json
-import resource
-import sys
-import time
-from pathlib import Path
-
-started = time.perf_counter()
-from xlsx_to_md import convert_file
-success = convert_file(Path(sys.argv[1]), Path(sys.argv[2]), quiet=True)
-elapsed = time.perf_counter() - started
-peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-peak_bytes = peak if sys.platform == "darwin" else peak * 1024
-if not success:
-    raise SystemExit("Conversion failed")
-
-import importlib.metadata
-import platform
-print(json.dumps({
-    "peak_rss_mib": peak_bytes / (1024 * 1024),
-    "elapsed_seconds_including_import": elapsed,
-    "python": sys.version,
-    "platform": platform.platform(),
-    "architecture": platform.machine(),
-    "dependencies": {name: importlib.metadata.version(name) for name in
-        ("markitdown", "openpyxl", "pandas", "numpy", "lxml", "markdownify")},
-}))
-'''
+WORKER = ROOT / "benchmarks/xlsx-memory/measure_worker.py"
 
 
 def test_xlsx_peak_rss(tmp_path):
@@ -57,11 +29,12 @@ def test_xlsx_peak_rss(tmp_path):
 
     output = tmp_path / "converted.md"
     result = subprocess.run(
-        [sys.executable, "-c", WORKER, str(FIXTURE), str(output)],
+        [sys.executable, str(WORKER), str(ROOT), str(FIXTURE), str(output)],
         cwd=ROOT, capture_output=True, text=True, timeout=180,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(result.stdout)
+    report.update(environment_metadata())
     report.update({
         "mode": mode,
         "revision": subprocess.check_output(
@@ -79,7 +52,7 @@ def test_xlsx_peak_rss(tmp_path):
     evidence = json.dumps(report, indent=2) + "\n"
     print(evidence)
     report_path = Path(os.environ.get(
-        "XLSX_MEMORY_REPORT", ROOT / ".benchmark-results/work-hb3" / f"{mode}.json",
+        "XLSX_MEMORY_REPORT", ROOT / ".benchmark-results/xlsx-memory" / f"{mode}.json",
     ))
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(evidence, encoding="utf-8")
@@ -105,6 +78,6 @@ def test_xlsx_peak_rss(tmp_path):
                 f"expected {expected_line!r}, got {actual_line!r}"
             )
     if mode == "baseline":
-        assert report["peak_rss_mib"] > 600, evidence
+        assert report["peak_rss_bytes"] > 600 * 1024**2, evidence
     else:
-        assert report["peak_rss_mib"] < 90, evidence
+        assert report["peak_rss_bytes"] < 90 * 1024**2, evidence

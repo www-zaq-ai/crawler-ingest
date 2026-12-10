@@ -11,7 +11,7 @@ plan/
 
 # Local benchmark outputs; keep runners, test inputs and correctness oracles.
 /.benchmark-results/
-/benchmarks/work-hb3/*.json
-/benchmarks/work-hb3/review.md
+/benchmarks/xlsx-memory/*.json
+/benchmarks/xlsx-memory/review.md
 /tests/fixtures/xlsx_memory_baseline.json
 /tests/fixtures/xlsx_memory_target.json

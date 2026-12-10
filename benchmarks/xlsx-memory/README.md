@@ -12,7 +12,7 @@ reports are attached to Beadwork issue `work-2si.4` in `workspace-planning`.
 XLSX_MEMORY_CHECK=target venv/bin/python -m pytest tests/test_xlsx_memory.py -q -s
 ```
 
-This writes `.benchmark-results/work-hb3/target.json` by default. Set
+This writes `.benchmark-results/xlsx-memory/target.json` by default. Set
 `XLSX_MEMORY_REPORT=/absolute/path/target.json` to choose another destination;
 parent directories are created. Each report records the committed HEAD and
 converter source hashes, so a dirty source tree can be identified. Archive
@@ -21,7 +21,9 @@ artifacts; CI runs should upload them as CI artifacts.
 
 The test requires peak RSS **<90 MiB** in a fresh interpreter, including imports,
 and compares every published byte with the independent pre-fix correctness
-oracle. Fixture setup and output checks happen outside the measured process.
+oracle. The acceptance, scaling and container runners share a fresh-process
+worker that reports `peak_rss_bytes` and receives the converter module directory
+explicitly. Fixture setup and output checks happen outside the measured process.
 See [the benchmark contract](../../tests/fixtures/xlsx_memory_benchmark.md).
 
 ## Scaling and baseline diagnosis
@@ -30,29 +32,31 @@ See [the benchmark contract](../../tests/fixtures/xlsx_memory_benchmark.md).
 venv/bin/python tests/measure_xlsx_scaling.py
 ```
 
-Scaling runs default to `.benchmark-results/work-hb3/scaling-fixtures/` and
-`.benchmark-results/work-hb3/scaling.json`. Override them with `--fixtures-dir`
-and `--report`. The runner generates inputs outside the measured workers and
+Scaling runs default to `.benchmark-results/xlsx-memory/scaling-fixtures/` and
+`.benchmark-results/xlsx-memory/scaling.json`. Override them with `--fixtures-dir`
+and `--report`. Relative fixture paths resolve from the caller's directory.
+The runner generates inputs outside the measured workers and
 checks all output lines against a separate deterministic contract. It covers
 10k, 30k and 60k rows and three worksheets.
 
 To measure the actual compatibility base with the same dependencies:
 
 ```sh
-mkdir -p .benchmark-results/work-hb3/base
-git show 2ab0d8d83d5774d595cb48f19ad131fed7514f1e:xlsx_to_md.py > .benchmark-results/work-hb3/base/xlsx_to_md.py
+mkdir -p .benchmark-results/xlsx-memory/base
+git show 2ab0d8d83d5774d595cb48f19ad131fed7514f1e:xlsx_to_md.py > .benchmark-results/xlsx-memory/base/xlsx_to_md.py
 venv/bin/python tests/measure_xlsx_scaling.py \
-  --module-dir .benchmark-results/work-hb3/base \
+  --fixtures-dir .benchmark-results/xlsx-memory/scaling-fixtures \
+  --module-dir .benchmark-results/xlsx-memory/base \
   --revision 2ab0d8d83d5774d595cb48f19ad131fed7514f1e \
-  --report .benchmark-results/work-hb3/scaling-before.json
-venv/bin/python benchmarks/work-hb3/profile_baseline.py \
-  .benchmark-results/work-hb3/base/xlsx_to_md.py \
+  --report .benchmark-results/xlsx-memory/scaling-before.json
+venv/bin/python benchmarks/xlsx-memory/profile_baseline.py \
+  .benchmark-results/xlsx-memory/base/xlsx_to_md.py \
   --revision 2ab0d8d83d5774d595cb48f19ad131fed7514f1e
 ```
 
 `profile_baseline.py` records cumulative OS high-water marks at imports,
 DataFrame loading, HTML generation and Markdown conversion. Its default report
-is `.benchmark-results/work-hb3/baseline-stages.json`; use `--report` to relocate
+is `.benchmark-results/xlsx-memory/baseline-stages.json`; use `--report` to relocate
 it. These instrumented stages are diagnostic, not an allocation breakdown or
 an acceptance run. Compare runs with the same interpreter, dependencies,
 fixture and hardware. Baseline mode in `test_xlsx_memory.py` deliberately checks
@@ -71,7 +75,7 @@ import importlib.util
 import sys
 import pytest
 
-path = ".benchmark-results/work-hb3/base/xlsx_to_md.py"
+path = ".benchmark-results/xlsx-memory/base/xlsx_to_md.py"
 spec = importlib.util.spec_from_file_location("xlsx_to_md", path)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
@@ -88,13 +92,13 @@ the second uses the current checkout. Neither regenerates expected output.
 ## Optional container experiment
 
 ```sh
-docker build -f benchmarks/work-hb3/container.Dockerfile \
-  -t work-hb3-xlsx-validation benchmarks/work-hb3
-mkdir -p .benchmark-results/work-hb3/container
+docker build -f benchmarks/xlsx-memory/container.Dockerfile \
+  -t xlsx-memory-validation benchmarks/xlsx-memory
+mkdir -p .benchmark-results/xlsx-memory/container
 docker run --rm --memory=768m --memory-swap=768m \
   -v "$PWD:/source:ro" \
-  -v "$PWD/.benchmark-results/work-hb3/container:/results" \
-  work-hb3-xlsx-validation python benchmarks/work-hb3/measure_container.py \
+  -v "$PWD/.benchmark-results/xlsx-memory/container:/results" \
+  xlsx-memory-validation python benchmarks/xlsx-memory/measure_container.py \
   "$(git rev-parse HEAD)" --report /results/container.json
 ```
 

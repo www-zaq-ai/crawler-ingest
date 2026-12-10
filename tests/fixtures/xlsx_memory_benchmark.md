@@ -14,7 +14,7 @@ venv/bin/python tests/make_xlsx_memory_fixture.py
 ```
 
 The default destination is the ignored
-`.benchmark-results/work-hb3/fixtures/xlsx_memory_30000x10.xlsx`. Use `--output`
+`.benchmark-results/xlsx-memory/fixtures/xlsx_memory_30000x10.xlsx`. Use `--output`
 to choose another path. To deliberately restore the tracked test input, specify
 `--output tests/fixtures/xlsx_memory_30000x10.xlsx`; this never regenerates the
 expected Markdown.
@@ -27,11 +27,11 @@ Run the acceptance check:
 XLSX_MEMORY_CHECK=target venv/bin/python -m pytest tests/test_xlsx_memory.py -q -s
 ```
 
-Reports default to `.benchmark-results/work-hb3/target.json`. Override with
+Reports default to `.benchmark-results/xlsx-memory/target.json`. Override with
 `XLSX_MEMORY_REPORT=/absolute/path/target.json`; directories are created.
 Generated reports and historical measurements must remain ignored or external.
 Retrieve historical evidence from Beadwork `work-2si.4` planning attachments.
-See [all runners and reproduction instructions](../../benchmarks/work-hb3/README.md).
+See [all runners and reproduction instructions](../../benchmarks/xlsx-memory/README.md).
 
 The benchmark is skipped unless selected. Target mode requires peak RSS
 **<90 MiB**. Baseline mode (`XLSX_MEMORY_CHECK=baseline`) asserts the old
@@ -42,7 +42,7 @@ streaming converter.
 Each run starts a fresh interpreter and calls the real `convert_file` entry
 point. OS `ru_maxrss` includes startup, imports, native buffers and conversion;
 it is not incremental memory above an application's baseline. The test
-normalizes macOS bytes and Linux KiB to MiB. Fixture generation, environment
+reports `peak_rss_bytes` after normalizing Linux KiB to bytes. Fixture generation, environment
 metadata and output validation stay outside the measured interval/high-water
 capture. Reports include HEAD, converter source hashes, environment versions,
 fixture/output hashes, file sizes and elapsed time.

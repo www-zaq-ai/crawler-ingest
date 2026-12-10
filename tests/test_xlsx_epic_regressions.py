@@ -7,10 +7,10 @@ import subprocess
 import sys
 from zipfile import ZipFile
 
-from openpyxl import Workbook
 import pytest
 
 import xlsx_to_md
+from xlsx_test_workbooks import write_identifier_workbook
 
 
 U64 = "18446744073709551615"
@@ -18,20 +18,6 @@ PREVIOUS = "18446744073709551614"
 I64 = "9223372036854775807"
 UNSIGNED = "9223372036854775808"
 MIN_I64 = "-9223372036854775808"
-
-
-def workbook(path, values):
-    book = Workbook()
-    sheet = book.active
-    sheet.title = "Sheet"
-    sheet.append(["identifier", "keep"])
-    for value in values:
-        sheet.append([value, 1])  # Retain blank rows and exercise another column.
-    other = book.create_sheet("Control")
-    other.append(["value"])
-    other.append([7])
-    book.save(path)
-    book.close()
 
 
 def markdown(cells):
@@ -73,7 +59,7 @@ def markdown(cells):
 def test_integer_inference_published_bytes(tmp_path, values, cells):
     source = tmp_path / "identifiers.xlsx"
     output = source.with_suffix(".md")
-    workbook(source, values)
+    write_identifier_workbook(source, values, title="Sheet")
     assert xlsx_to_md.convert_file(source, output, quiet=True)
     assert output.read_bytes() == markdown(cells)
     assert {p.name for p in tmp_path.iterdir()} == {source.name, output.name}
@@ -83,7 +69,7 @@ def test_integer_inference_published_bytes(tmp_path, values, cells):
 @pytest.mark.parametrize("boundary,fallback", [(U64, True), (UNSIGNED, True), (I64, False)])
 def test_na_tokens_at_integer_boundaries(tmp_path, token, boundary, fallback):
     source = tmp_path / "tokens.xlsx"
-    workbook(source, [boundary, token, "001"])
+    write_identifier_workbook(source, [boundary, token, "001"], title="Sheet")
     output = source.with_suffix(".md")
     # #N/A is an Excel error cell; the backend supplies a native NaN for it.
     cells = [boundary, "NaN" if token == "#N/A" else token, "001"] if fallback else [
@@ -99,7 +85,7 @@ def test_unicode_whitespace_keeps_leading_zeros(tmp_path, space, side):
     prefix = space if side in {"before", "both"} else ""
     suffix = space if side in {"after", "both"} else ""
     source = tmp_path / "whitespace.xlsx"
-    workbook(source, [prefix + "001" + suffix, prefix + "002" + suffix])
+    write_identifier_workbook(source, [prefix + "001" + suffix, prefix + "002" + suffix], title="Sheet")
     assert xlsx_to_md.convert_file(source, source.with_suffix(".md"), quiet=True)
     assert source.with_suffix(".md").read_bytes() == markdown(["001", "002"])
 
@@ -107,7 +93,7 @@ def test_unicode_whitespace_keeps_leading_zeros(tmp_path, space, side):
 @pytest.mark.parametrize("space", [" ", "\t", "\r", "\n", "\r\n", " \t\n"])
 def test_ascii_whitespace_numeric_inference(tmp_path, space):
     source = tmp_path / "ascii.xlsx"
-    workbook(source, [space + "001" + space, space + "002" + space])
+    write_identifier_workbook(source, [space + "001" + space, space + "002" + space], title="Sheet")
     assert xlsx_to_md.convert_file(source, source.with_suffix(".md"), quiet=True)
     assert source.with_suffix(".md").read_bytes() == markdown(["1", "2"])
 
@@ -115,7 +101,7 @@ def test_ascii_whitespace_numeric_inference(tmp_path, space):
 @pytest.mark.parametrize("values", [["٠٠١", "٠٠٢"], ["００１", "００２"], ["००१", "००२"]])
 def test_unicode_digit_controls(tmp_path, values):
     source = tmp_path / "digits.xlsx"
-    workbook(source, values)
+    write_identifier_workbook(source, values, title="Sheet")
     assert xlsx_to_md.convert_file(source, source.with_suffix(".md"), quiet=True)
     assert source.with_suffix(".md").read_bytes() == markdown(values)
 
@@ -125,7 +111,7 @@ def test_unicode_digit_controls(tmp_path, values):
 def test_long_filename_default_destination(tmp_path, extension, existing):
     source = tmp_path / ("a" * 240 + extension)
     if extension == ".xlsx":
-        workbook(source, ["001", "002"])
+        write_identifier_workbook(source, ["001", "002"], title="Sheet")
         expected = markdown(["1", "2"])
     else:
         source.write_bytes(b"value\n1\n2\n")
@@ -149,9 +135,9 @@ def test_long_filename_folder_outcomes(tmp_path, ordinary, failures):
     source = tmp_path / "input"
     source.mkdir()
     long_source = source / ("a" * 240 + ".xlsx")
-    workbook(long_source, ["001", "002"])
+    write_identifier_workbook(long_source, ["001", "002"], title="Sheet")
     if ordinary:
-        workbook(source / "good.xlsx", ["001", "002"])
+        write_identifier_workbook(source / "good.xlsx", ["001", "002"], title="Sheet")
     output = tmp_path / "output"
     output.mkdir()
     for index in range(failures):
@@ -175,7 +161,7 @@ def test_long_filename_folder_outcomes(tmp_path, ordinary, failures):
 @pytest.mark.parametrize("mask", [0o022, 0o077])
 def test_long_destination_permissions_under_umask(tmp_path, mask):
     source = tmp_path / "source.xlsx"
-    workbook(source, ["001", "002"])
+    write_identifier_workbook(source, ["001", "002"], title="Sheet")
     output = tmp_path / ("b" * 240 + ".md")
     script = """
 import os, sys

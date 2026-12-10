@@ -51,21 +51,22 @@ def convert_file(input_path: Path, output_path: Path, quiet: bool = False) -> bo
     """Convert a single spreadsheet file to markdown. Returns True on success."""
     try:
         output_path.parent.mkdir(parents=True, exist_ok=True)
+        target_path = output_path.resolve(strict=False)
         # A private directory protects partial output while ordinary file creation
         # applies the current umask. No process-global umask change is needed.
         with tempfile.TemporaryDirectory(
-            dir=output_path.parent, prefix=".xlsx-to-md-", suffix=".tmp",
+            dir=target_path.parent, prefix=".xlsx-to-md-", suffix=".tmp",
         ) as directory:
             temporary_path = Path(directory) / "output.md"
             with temporary_path.open("w", encoding="utf-8", newline="") as output:
                 _write_markdown(input_path, output)
             try:
-                existing_mode = stat.S_IMODE(output_path.stat().st_mode)
+                existing_mode = stat.S_IMODE(target_path.stat().st_mode)
             except FileNotFoundError:
                 pass
             else:
                 temporary_path.chmod(existing_mode)
-            temporary_path.replace(output_path)
+            temporary_path.replace(target_path)
 
         if not quiet:
             print(f"  ✔  {input_path.name}  →  {output_path}")

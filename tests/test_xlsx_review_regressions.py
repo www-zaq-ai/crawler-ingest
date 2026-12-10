@@ -65,3 +65,21 @@ def test_output_preserves_existing_and_normal_new_file_permissions(tmp_path):
         "existing": stat.S_IMODE(existing.stat().st_mode),
         "new": stat.S_IMODE(fresh.stat().st_mode),
     } == {"existing": 0o664, "new": expected_new_mode}
+
+
+@pytest.mark.parametrize("existing", [True, False], ids=["existing", "missing"])
+def test_relative_output_symlink_updates_published_target(tmp_path, existing):
+    source = tmp_path / "source.xlsx"
+    _workbook(source, "value", [7])
+    target = tmp_path / "published" / "report.md"
+    target.parent.mkdir()
+    if existing:
+        target.write_bytes(b"previous contents")
+    link = tmp_path / "report.md"
+    link.symlink_to(target.relative_to(link.parent))
+
+    assert convert_file(source, link, quiet=True)
+    assert link.is_symlink()
+    assert link.readlink() == target.relative_to(link.parent)
+    assert link.resolve() == target.resolve()
+    assert target.read_bytes() == b"## Sheet\n| value |\n| --- |\n| 7 |"

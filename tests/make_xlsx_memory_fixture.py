@@ -8,21 +8,21 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from openpyxl import Workbook
 
+from xlsx_memory_helpers import populate_worksheet
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=(
         Path(__file__).resolve().parents[1]
-        / ".benchmark-results/work-hb3/fixtures/xlsx_memory_30000x10.xlsx"
+        / ".benchmark-results/xlsx-memory/fixtures/xlsx_memory_30000x10.xlsx"
     ))
     args = parser.parse_args()
     workbook = Workbook(write_only=True)
     workbook.properties.created = datetime(2026, 1, 1)
     workbook.properties.modified = datetime(2026, 1, 1)
     sheet = workbook.create_sheet("Sheet1")
-    sheet.append([f"column-{column}" for column in range(10)])
-    for row in range(30_000):
-        sheet.append([f"item-{row}-{column}" for column in range(10)])
+    populate_worksheet(sheet, 30_000, 10)
     buffer = BytesIO()
     workbook.save(buffer)
     workbook.close()

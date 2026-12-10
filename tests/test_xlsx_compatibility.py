@@ -94,6 +94,28 @@ def test_cell_compatibility(tmp_path, title):
     assert_compatible(source, tmp_path / "output.md")
 
 
+@pytest.mark.parametrize("headers, expected", [
+    (["value", "value", "value.1"], b"| value | value.2 | value.1 |"),
+    ([1, True, 1], b"| 1 | True.1 | 1.1 |"),
+])
+def test_duplicate_header_suffixes_preserve_explicit_names_and_types(tmp_path, headers, expected):
+    source = tmp_path / "source.xlsx"
+    output = tmp_path / "output.md"
+    make_workbook(source, {"Sheet": [headers, [1, 2, 3]]})
+
+    assert convert_file(source, output, quiet=True)
+    assert output.read_bytes() == b"## Sheet\n" + expected + b"\n| --- | --- | --- |\n| 1 | 2 | 3 |"
+
+
+def test_worksheet_heading_preserves_leading_and_interior_spaces(tmp_path):
+    source = tmp_path / "source.xlsx"
+    output = tmp_path / "output.md"
+    make_workbook(source, {" Q1  Sales ": [["value"], [7]]})
+
+    assert convert_file(source, output, quiet=True)
+    assert output.read_bytes() == b"##  Q1  Sales\n| value |\n| --- |\n| 7 |"
+
+
 def test_multiple_sheets_including_hidden(tmp_path):
     source = tmp_path / "source.XLSX"
     make_workbook(source, CASES)
