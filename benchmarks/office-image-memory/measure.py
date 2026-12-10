@@ -1,6 +1,6 @@
 """Fresh-interpreter OS RSS/runtime evidence; supports isolated and concurrent runs.
 
-Only inputs and outputs are hashed in the supervisor, outside measured workers.
+The supervisor collects metadata and hashes outside the worker measurements.
 No application consumer, providers or tracemalloc are involved.
 """
 
@@ -15,23 +15,11 @@ from tempfile import TemporaryDirectory
 import time
 
 
-WORKER = r'''
-import importlib, importlib.metadata, json, resource, sys, time
-from pathlib import Path
-started = time.perf_counter()
-converter = importlib.import_module(sys.argv[1] + "_to_md")
-success = converter.convert_file(Path(sys.argv[2]), Path(sys.argv[3]), quiet=True)
-elapsed = time.perf_counter() - started
-peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-if not success:
-    raise SystemExit("Conversion failed")
-print(json.dumps({
-    "peak_rss_mib": peak / (1024**2 if sys.platform == "darwin" else 1024),
-    "elapsed_seconds_including_import": elapsed,
-    "dependencies": {n: importlib.metadata.version(n) for n in
-        ("markitdown", "mammoth", "python-pptx", "Pillow", "lxml", "markdownify", "magika", "onnxruntime")},
-}))
-'''
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+from office_image_benchmark import (
+    assert_placements, converter_source_sha256, report_environment, worker_command,
+)
 
 
 def digest(path):
@@ -78,11 +66,12 @@ def run(repo, cases):
         outputs = [Path(directory) / f"{index}.md" for index in range(len(cases))]
         before = cgroup_snapshot()
         started = time.perf_counter()
-        workers = [subprocess.Popen([sys.executable, "-c", WORKER, source.suffix[1:], str(source), str(output)],
-                                    cwd=repo, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                   for source, output in zip(cases, outputs)]
+        workers = []
         sampled_peak = 0
         try:
+            for source, output in zip(cases, outputs):
+                workers.append(subprocess.Popen(worker_command(repo, source, output), cwd=repo, text=True,
+                                                stdout=subprocess.PIPE, stderr=subprocess.PIPE))
             while any(worker.poll() is None for worker in workers):
                 sampled_peak = max(sampled_peak, tree_rss([worker.pid for worker in workers]))
                 if time.perf_counter() - started > 180:
@@ -105,14 +94,7 @@ def run(repo, cases):
                           output_bytes=output.stat().st_size)
             # Also verify every occurrence and ordered surrounding text.
             count = 16 if source.stem == "distinct-4x4" else int(source.stem.rsplit("-", 1)[1])
-            text = output.read_text()
-            assert text.count("![") == count
-            cursor = 0
-            for number in range(1, count + 1):
-                for label in ("Before", "After"):
-                    marker = f"{label} image {number:03d}"
-                    assert text.count(marker) == 1
-                    cursor = text.index(marker, cursor) + len(marker)
+            assert_placements(output.read_text(encoding="utf-8"), count)
             reports.append(report)
         return {"workers": reports, "elapsed_seconds_all_workers": elapsed,
                 "sampled_process_tree_peak_bytes": sampled_peak,
@@ -136,15 +118,15 @@ def main():
         runs = [run(repo, cases)]
     else:
         runs = [run(repo, [case]) for case in cases]
-    import platform
-    report = {"revision": revision, "python": sys.version, "platform": platform.platform(),
-              "architecture": platform.machine(), "concurrent": args.concurrent,
+    environment = report_environment(("magika", "onnxruntime"))
+    dependencies = environment.pop("dependencies")
+    for measured_run in runs:
+        for worker in measured_run["workers"]:
+            worker["dependencies"] = dependencies
+    report = {"revision": revision, **environment, "concurrent": args.concurrent,
               "consumer_baseline_bytes": None,
               "consumer_note": "No ZAQ application started; cgroup baseline is supervisor/container only.",
-              "source_sha256": {name: digest(repo / name) for name in ("docx_to_md.py", "pptx_to_md.py")},
-              "runs": runs}
-    if (repo / "docx_images.py").exists():
-        report["source_sha256"]["docx_images.py"] = digest(repo / "docx_images.py")
+              "source_sha256": converter_source_sha256(repo), "runs": runs}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(f"Wrote {args.output} ({len(cases)} conversions)")

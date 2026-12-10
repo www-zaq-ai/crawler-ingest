@@ -2,6 +2,7 @@
 
 import argparse
 from io import BytesIO
+from itertools import repeat
 from pathlib import Path
 import random
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -50,9 +51,9 @@ xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>'''
     })
 
 
-def make_pptx(path, png, occurrences):
+def make_pptx(path, images):
     presentation = Presentation()
-    for index in range(1, occurrences + 1):
+    for index, png in enumerate(images, 1):
         slide = presentation.slides.add_slide(presentation.slide_layouts[6])
         for top, text in ((0, f"Before image {index:03d}"), (3, f"After image {index:03d}")):
             slide.shapes.add_textbox(Inches(0), Inches(top), Inches(8), Inches(1)).text = text
@@ -75,9 +76,11 @@ def main():
     with Image.frombytes("RGB", (512, 512), random.Random(16).randbytes(512 * 512 * 3)) as image:
         image.save(buffer, format="PNG")
     png = buffer.getvalue()
-    for extension, generate in (("docx", make_docx), ("pptx", make_pptx)):
-        path = args.output_dir / f"shared-image-{args.occurrences}.{extension}"
-        generate(path, png, args.occurrences)
+    docx = args.output_dir / f"shared-image-{args.occurrences}.docx"
+    pptx = docx.with_suffix(".pptx")
+    make_docx(docx, png, args.occurrences)
+    make_pptx(pptx, repeat(png, args.occurrences))
+    for path in (docx, pptx):
         print(f"{path}: {path.stat().st_size} bytes; shared PNG: {len(png)} bytes")
 
 

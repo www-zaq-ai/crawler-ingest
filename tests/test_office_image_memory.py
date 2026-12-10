@@ -10,30 +10,13 @@ from zipfile import ZipFile
 
 import pytest
 
+from office_image_benchmark import (
+    assert_placements, converter_source_sha256, report_environment, worker_command,
+)
+
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests/fixtures/office_image_memory"
-WORKER = r'''
-import importlib, json, resource, sys, time
-from pathlib import Path
-started = time.perf_counter()
-converter = importlib.import_module(sys.argv[1] + "_to_md")
-success = converter.convert_file(Path(sys.argv[2]), Path(sys.argv[3]), quiet=True)
-elapsed = time.perf_counter() - started
-peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-if not success:
-    raise SystemExit("Conversion failed")
-peak_mib = peak / (1024**2 if sys.platform == "darwin" else 1024)
-import importlib.metadata, platform
-print(json.dumps({
-    "peak_rss_mib": peak_mib,
-    "elapsed_seconds_including_import": elapsed,
-    "python": sys.version, "platform": platform.platform(),
-    "architecture": platform.machine(),
-    "dependencies": {name: importlib.metadata.version(name) for name in
-        ("markitdown", "mammoth", "python-pptx", "Pillow", "lxml", "markdownify")},
-}))
-'''
 
 
 @pytest.mark.parametrize("extension", ["docx", "pptx"])
@@ -42,6 +25,7 @@ def test_repeated_image_peak_rss_and_output(tmp_path, extension):
         pytest.skip("Set OFFICE_IMAGE_MEMORY=1 to run the Office image RSS benchmark")
     if sys.platform not in {"darwin", "linux"}:
         pytest.skip("RSS units supported on macOS and Linux")
+    repo = Path(os.environ.get("OFFICE_IMAGE_REPO", ROOT)).resolve()
     source = FIXTURES / f"shared-image-64.{extension}"
     expected = FIXTURES / f"shared-image-64.{extension}.expected.md"
     output = tmp_path / "converted.md"
@@ -50,13 +34,15 @@ def test_repeated_image_peak_rss_and_output(tmp_path, extension):
         assert len(media) == 1, "Fixture must reuse a single stored image"
         image_bytes = len(archive.read(media[0]))
     result = subprocess.run(
-        [sys.executable, "-c", WORKER, extension, str(source), str(output)],
-        cwd=ROOT, text=True, capture_output=True, timeout=180,
+        worker_command(repo, source, output),
+        cwd=repo, text=True, capture_output=True, timeout=180,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     report = json.loads(result.stdout)
+    report.update(report_environment())
     report.update({
-        "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip(),
+        "source_sha256": converter_source_sha256(repo),
         "format": extension, "mode": "ordinary", "occurrences": 64,
         "unique_images": 1, "image_bytes": image_bytes,
         "input_bytes": source.stat().st_size,
@@ -82,14 +68,7 @@ def test_repeated_image_peak_rss_and_output(tmp_path, extension):
     actual = output.read_bytes()
     assert actual == expected.read_bytes(), "Markdown differs from frozen pre-fix output"
     assert hashlib.sha256(actual).hexdigest() == baseline["output_sha256"]
-    text = actual.decode("utf-8")
-    position = 0
-    for number in range(1, 65):
-        for label in ("Before", "After"):
-            marker = f"{label} image {number:03d}"
-            assert text.count(marker) == 1
-            position = text.index(marker, position) + len(marker)
-    assert text.count("![") == 64, "Every image occurrence must survive conversion"
+    assert_placements(actual.decode("utf-8"), 64)
 
     # The same frozen test can enforce a chosen budget after implementation.
     # Without a budget it records evidence only; it does not claim improvement.

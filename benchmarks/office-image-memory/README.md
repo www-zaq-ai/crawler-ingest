@@ -1,4 +1,4 @@
-# Ordinary Office image allocation evidence — work-djn
+# DOCX and PPTX image memory benchmarks
 
 This change fixes ordinary DOCX's disposable per-occurrence image/base64
 payloads. Ordinary PPTX is an unchanged regression control. It does **not**
@@ -14,13 +14,13 @@ issue closure is part of this delivery.
 - Fix and real-document tests: `09acbd86b94b8070d171d8de064a0e1ee7cfb705`.
 - Following commit: benchmark tooling/results/documentation only.
 
-All nine files introduced by the frozen evidence commit remain byte-identical:
-the generator, opt-in test, fixture README, two OOXML inputs, two expected
-Markdown files and two baseline JSON reports. This command produces no diff:
+The frozen fixture directory still matches the evidence commit, including the
+two inputs, two expected Markdown files and two baseline JSON reports. The
+generator and opt-in test now share code with the scaling harness. This command
+checks the frozen fixture directory:
 
 ```sh
-git diff --exit-code 212a775 -- tests/test_office_image_memory.py \
-  tests/make_office_image_fixtures.py tests/fixtures/office_image_memory
+git diff --exit-code 212a775 -- tests/fixtures/office_image_memory
 ```
 
 The fix touches `docx_to_md.py`, adds `docx_images.py`, and adds
@@ -163,7 +163,7 @@ started by these scripts.
 
 ## Validation and reproduction
 
-- Full regression suite: **236 passed, 2 skipped** (the opt-in frozen cases).
+- Full regression suite: **248 passed, 2 skipped** (the opt-in frozen cases).
 - Explicit frozen RSS/output benchmarks: **2 passed**; additionally all three
   alternating fixed runs pass both strict limits.
 - Ten new real-document/structural cases: styles, math, mixed text/images,
@@ -171,40 +171,47 @@ started by these scripts.
   distinct/repeated images, missing/disabled external images, failure output
   preservation, prepared-stream cleanup and no unsafe fallback. Ordinary PPTX
   also retains grouped-image alt text, tables, slide order and notes.
-- `verify.py`: input/output/dependency equality, strict local budgets and
-  Linux cgroup/OOM assertions all pass.
+- `verify.py` checks complete case matrices, three repeats per stage, simultaneous
+  worker grouping, input/output/dependency equality, strict local budgets and Linux
+  cgroup limits and events. It also matches each scaling report's converter revision
+  and source hashes to the frozen repeats for that stage.
 
 Run from the implementation checkout with the existing virtualenv:
 
 ```sh
 git worktree add --detach /tmp/office-image-baseline 212a775
-venv/bin/python benchmarks/work-djn/prepare_cases.py /tmp/office-image-scaling
-venv/bin/python benchmarks/work-djn/measure.py --repo /tmp/office-image-baseline \
-  --fixtures /tmp/office-image-scaling --output /tmp/scaling-before.json
-venv/bin/python benchmarks/work-djn/measure.py --repo . \
-  --fixtures /tmp/office-image-scaling --output /tmp/scaling-after.json
-venv/bin/python benchmarks/work-djn/repeat_frozen.py \
-  --baseline /tmp/office-image-baseline --candidate . --output /tmp/frozen-repeats.json
+venv/bin/python benchmarks/office-image-memory/prepare_cases.py /tmp/office-image-scaling
+mkdir -p /tmp/office-image-reports
+venv/bin/python benchmarks/office-image-memory/measure.py --repo /tmp/office-image-baseline \
+  --fixtures /tmp/office-image-scaling --output /tmp/office-image-reports/scaling-before.json
+venv/bin/python benchmarks/office-image-memory/measure.py --repo . \
+  --fixtures /tmp/office-image-scaling --output /tmp/office-image-reports/scaling-after.json
+venv/bin/python benchmarks/office-image-memory/repeat_frozen.py \
+  --baseline /tmp/office-image-baseline --candidate . \
+  --output /tmp/office-image-reports/frozen-repeats.json
 venv/bin/python -m pytest -q
-venv/bin/python benchmarks/work-djn/verify.py
+venv/bin/python benchmarks/office-image-memory/verify.py --report-dir /tmp/office-image-reports
 ```
 
-The frozen test can also run directly using the commands in its unchanged
-fixture README. New report destinations must be outside the frozen directory.
+Run `venv/bin/python benchmarks/office-image-memory/verify.py` to check the committed
+evidence. The alternating runs share one test harness and resolve the converter
+from each selected checkout. The frozen test can also run directly using the
+commands in the fixture README. Keep fresh reports outside the frozen directory.
 
 ```sh
-docker build -f benchmarks/work-djn/container.Dockerfile -t work-djn-office-validation .
+docker build -f benchmarks/office-image-memory/container.Dockerfile -t office-image-memory-validation .
 mkdir -p /tmp/office-image-container
 docker run --rm --memory 1500000000 --memory-swap 1500000000 \
   -v "$PWD:/source:ro" -v /tmp/office-image-baseline:/baseline:ro \
   -v /tmp/office-image-scaling:/fixtures:ro -v /tmp/office-image-container:/reports \
-  work-djn-office-validation python /source/benchmarks/work-djn/measure.py \
+  office-image-memory-validation python /source/benchmarks/office-image-memory/measure.py \
   --repo /baseline --fixtures /fixtures --output /reports/container-before.json \
   --revision 212a775d577f3ebe4566d48d31e570ed91d35649
 # Run the same command in a NEW container with --repo /source,
-# --output /reports/container-after.json and the fix --revision above.
+# --output /reports/container-after.json and --revision "$(git rev-parse HEAD)".
 # Then use another NEW container, add --concurrent and change the output to
 # /reports/container-concurrent.json. Each container begins a fresh cgroup peak.
+venv/bin/python benchmarks/office-image-memory/verify.py --container-report-dir /tmp/office-image-container
 ```
 
 ## Remaining scope and risks
