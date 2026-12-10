@@ -299,7 +299,8 @@ def write_xlsx_markdown(input_path, output: TextIO):
             for index, sheet in enumerate(workbook.worksheets):
                 if index:
                     output.write("\n\n")
-                output.write(f"## {sheet.title.rstrip()}\n")
+                heading = f"## {sheet.title}".rstrip()
+                output.write(heading + "\n")
                 _write_sheet(sheet, output)
         finally:
             workbook.close()

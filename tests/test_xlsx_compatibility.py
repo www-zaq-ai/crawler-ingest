@@ -110,10 +110,13 @@ def test_duplicate_header_suffixes_preserve_explicit_names_and_types(tmp_path, h
 def test_worksheet_heading_preserves_leading_and_interior_spaces(tmp_path):
     source = tmp_path / "source.xlsx"
     output = tmp_path / "output.md"
-    make_workbook(source, {" Q1  Sales ": [["value"], [7]]})
+    make_workbook(source, {" Q1  Sales ": [["value"], [7]], "   ": [["value"], [7]]})
 
     assert convert_file(source, output, quiet=True)
-    assert output.read_bytes() == b"##  Q1  Sales\n| value |\n| --- |\n| 7 |"
+    assert output.read_bytes() == (
+        b"##  Q1  Sales\n| value |\n| --- |\n| 7 |"
+        b"\n\n##\n| value |\n| --- |\n| 7 |"
+    )
 
 
 def test_multiple_sheets_including_hidden(tmp_path):
