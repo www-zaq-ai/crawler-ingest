@@ -116,8 +116,12 @@ class Extraction:
                 image.load()
                 # PNG is lossless and accepted by the existing vision path.
                 normalized = BytesIO()
-                mode = 'RGBA' if 'A' in image.getbands() or 'transparency' in image.info else 'RGB'
-                image.convert(mode).save(normalized, format='PNG')
+                if image.format == 'PNG' and image.mode == 'I;16':
+                    # RGB/RGBA conversion clips 16-bit grayscale samples to 8 bits.
+                    image.save(normalized, format='PNG')
+                else:
+                    mode = 'RGBA' if 'A' in image.getbands() or 'transparency' in image.info else 'RGB'
+                    image.convert(mode).save(normalized, format='PNG')
                 payload = normalized.getvalue()
             # Source hash distinguishes distinct originals even if normalization
             # happens to produce the same pixels. Dedup is exact bytes only.
@@ -504,7 +508,8 @@ def _xlsx(extraction, source, converter, tables):
     sheets = pd.read_excel(source, sheet_name=None, engine='openpyxl')
     sections = []
     with ZipFile(source) as package:
-        workbook = 'xl/workbook.xml'
+        workbook = next((part for part in _relationships(package, '', 'officeDocument').values()
+                         if part in package.namelist()), 'xl/workbook.xml')
         rels = _relationships(package, workbook, 'worksheet')
         chartsheets = _relationships(package, workbook, 'chartsheet')
         content_types = ET.fromstring(package.read('[Content_Types].xml'))
@@ -588,7 +593,7 @@ def _csv_table(source):
 
     # Match MarkItDown's CSV table shape, escaping fields before joining them.
     def render_cell(value):
-        if '![' in value or any(delimiter in value for delimiter in ('|', '\r', '\n')):
+        if '![' in value or any(delimiter in value for delimiter in ('<', '|', '\r', '\n')):
             return escape_text(value)
         return value
 

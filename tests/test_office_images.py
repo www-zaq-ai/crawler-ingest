@@ -6,6 +6,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import re
+import struct
 from unittest.mock import Mock
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
@@ -165,6 +166,27 @@ def test_tiff_normalization_and_exact_byte_dedup(tmp_path, extension):
         assert image.convert('RGB').tobytes() == original.convert('RGB').tobytes()
 
 
+def test_xlsx_preserves_16bit_grayscale_png_samples(tmp_path):
+    import xlsx_to_md
+
+    samples = (0, 1024, 32768, 65535)
+    buffer = BytesIO()
+    with Image.frombytes('I;16', (len(samples), 1), struct.pack('<4H', *samples)) as image:
+        image.save(buffer, format='PNG', transparency=1024)
+    payload = buffer.getvalue()
+    changed = replace_asset(tmp_path, 'xlsx', payload)
+    output = tmp_path / 'out.md'
+    images = tmp_path / 'assets'
+    assert xlsx_to_md.convert_file(changed, output, images_dir=images)
+    manifest = json.loads(manifest_path(output).read_text())
+    asset_id = hashlib.sha256(payload).hexdigest()
+    asset = next(asset for asset in manifest['assets'] if asset['id'] == asset_id)
+    with Image.open(images / asset['filename']) as image:
+        assert image.format == 'PNG'
+        assert image.get_flattened_data() == samples
+        assert image.info['transparency'] == 1024
+
+
 def test_distinct_originals_are_not_perceptually_deduplicated(tmp_path):
     # Same pixels, different PNG metadata: Office uses exact original bytes.
     from PIL.PngImagePlugin import PngInfo
@@ -283,6 +305,28 @@ class StubProcessor:
         if isinstance(value, BaseException):
             raise value
         return value
+
+
+def test_xlsx_describes_drawings_in_workbook_at_package_relationship_target(tmp_path):
+    original = source('xlsx')
+    moved = tmp_path / 'renamed.xlsx'
+    parts = {
+        'xl/workbook.xml': 'xl/renamed.xml',
+        'xl/_rels/workbook.xml.rels': 'xl/_rels/renamed.xml.rels',
+    }
+    with ZipFile(original) as src, ZipFile(moved, 'w') as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if name in ('_rels/.rels', '[Content_Types].xml'):
+                data = data.replace(b'xl/workbook.xml', b'xl/renamed.xml')
+            dst.writestr(parts.get(name, name), data)
+
+    output = tmp_path / 'out.md'
+    result = describe_office(moved, output, processor=StubProcessor())
+    assert result['status'] == 'success', result['errors']
+    assert result['described_occurrences'] == len(EXPECTED['documents'][original.name]['occurrences'])
+    assert '## Overview' in output.read_text()
+    assert 'TABLE' in output.read_text()
 
 
 @pytest.mark.parametrize('extension', ['docx', 'pptx', 'xlsx'])

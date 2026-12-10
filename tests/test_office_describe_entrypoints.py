@@ -320,6 +320,7 @@ def test_spreadsheet_image_example_renders_as_cell_text(
         ['Documentation', 'Count ![legend](legend.png)'],
         ['![example](diagram.png)', '1'],
         ['![two | panels](<diagram 2.png>)', '2'],
+        ['<img src="diagram.png" alt="example">', '3'],
     ]
     if extension == 'csv':
         with source_path.open('w', encoding='utf-8', newline='') as stream:
