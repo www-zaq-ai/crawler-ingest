@@ -53,9 +53,11 @@ def verify_rss(report, extension, context):
     require(0 < report["peak_rss_mib"] < limit, f"{context}: expected RSS under {limit} MiB")
 
 
-def repeat_provenance(report, context):
+def converter_provenance(report, context, *, allow_archived=False):
     revision = report["revision"]
-    hashes = report.get("source_sha256", ARCHIVED_SOURCES.get(revision))
+    hashes = report.get("source_sha256")
+    if allow_archived and "source_sha256" not in report:
+        hashes = ARCHIVED_SOURCES.get(revision)
     require(isinstance(hashes, dict) and {"docx_to_md.py", "pptx_to_md.py"} <= hashes.keys(),
             f"{context}: missing converter source hashes for {revision}")
     return {"revision": revision, "source_sha256": hashes}
@@ -78,7 +80,7 @@ def verify_repeats(path, frozen, environments):
             label = f"{context}, {extension}"
             compare(report, frozen[extension], OUTPUT_KEYS, label)
             compare(report, environments.setdefault(extension, report), ENVIRONMENT_KEYS, label)
-            identity = repeat_provenance(report, label)
+            identity = converter_provenance(report, label, allow_archived=True)
             compare(identity, provenance.setdefault(stage, identity), PROVENANCE_KEYS, label)
             if stage == "after":
                 verify_rss(report, extension, label)
@@ -120,12 +122,27 @@ def verify_scaling(directory, provenance, *, archived=False):
     return baseline
 
 
-def verify_containers(directory, desktop_baseline=None):
+def verify_containers(directory, provenance=None, *, desktop_baseline=None):
+    baseline_path = directory / "container-before.json"
+    candidate_path = directory / "container-after.json"
+    concurrent_path = directory / "container-concurrent.json"
+    before, after, concurrent = map(load, (baseline_path, candidate_path, concurrent_path))
+    baseline_identity = converter_provenance(before, baseline_path)
+    candidate_identity = converter_provenance(after, candidate_path)
+    if provenance is None:
+        frozen_path = ROOT / "before/docx.json"
+        frozen_baseline = converter_provenance(load(frozen_path), frozen_path, allow_archived=True)
+        compare(baseline_identity, frozen_baseline, PROVENANCE_KEYS, baseline_path)
+    else:
+        compare(baseline_identity, provenance["before"], PROVENANCE_KEYS, baseline_path)
+        compare(candidate_identity, provenance["after"], PROVENANCE_KEYS, candidate_path)
+    require(candidate_identity["source_sha256"] != baseline_identity["source_sha256"],
+            f"{candidate_path}: candidate converter sources match the baseline")
+    compare(concurrent, candidate_identity, PROVENANCE_KEYS, concurrent_path)
+
     baseline = None
-    for name in ("container-before.json", "container-after.json", "container-concurrent.json"):
-        path = directory / name
-        report = load(path)
-        workers = case_workers(report, path, concurrent=name == "container-concurrent.json")
+    for path, report in ((baseline_path, before), (candidate_path, after), (concurrent_path, concurrent)):
+        workers = case_workers(report, path, concurrent=path == concurrent_path)
         require(report["consumer_baseline_bytes"] is None, f"{path}: expected a harness-only run")
         if baseline is None:
             baseline = {worker["case"]: worker for worker in workers}
@@ -161,14 +178,15 @@ def main():
                 verify_rss(after, extension, path)
             provenance = verify_repeats(ROOT / "frozen-repeats.json", frozen, frozen.copy())
             baseline = verify_scaling(ROOT, provenance, archived=True)
-            verify_containers(ROOT, baseline)
+            verify_containers(ROOT, provenance, desktop_baseline=baseline)
         else:
+            provenance = None
             if args.report_dir is not None:
                 frozen = {extension: load(ROOT / f"before/{extension}.json") for extension in LIMITS_MIB}
                 provenance = verify_repeats(args.report_dir / "frozen-repeats.json", frozen, {})
                 verify_scaling(args.report_dir, provenance)
             if args.container_report_dir is not None:
-                verify_containers(args.container_report_dir)
+                verify_containers(args.container_report_dir, provenance)
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(1, f"Evidence verification failed: {error}\n")
     print("All supplied case matrices, repetitions, hashes, dependencies and memory checks pass.")

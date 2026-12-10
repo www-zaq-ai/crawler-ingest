@@ -143,3 +143,70 @@ def test_accepts_fresh_converter_sources_and_rejects_inconsistent_repeat(reports
     result = verify("--report-dir", str(reports))
     assert result.returncode == 1
     assert "source_sha256 differs" in result.stderr
+
+
+def test_rejects_baseline_container_report_as_candidate(reports):
+    shutil.copyfile(reports / "container-before.json", reports / "container-after.json")
+
+    result = verify("--container-report-dir", str(reports))
+    assert result.returncode == 1
+    assert "candidate converter sources match the baseline" in result.stderr
+
+
+def test_rejects_swapped_container_stages_in_standalone_mode(reports):
+    before_path = reports / "container-before.json"
+    after_path = reports / "container-after.json"
+    before, after = (json.loads(path.read_text(encoding="utf-8")) for path in (before_path, after_path))
+    write_report(before_path, after)
+    write_report(after_path, before)
+    concurrent_path = reports / "container-concurrent.json"
+    concurrent = json.loads(concurrent_path.read_text(encoding="utf-8"))
+    concurrent.update(revision=before["revision"], source_sha256=before["source_sha256"])
+    write_report(concurrent_path, concurrent)
+
+    result = verify("--container-report-dir", str(reports))
+    assert result.returncode == 1
+    assert "container-before.json: revision differs" in result.stderr
+
+
+@pytest.mark.parametrize("key", ["revision", "source_sha256"])
+def test_rejects_concurrent_container_at_wrong_candidate_identity(reports, key):
+    path = reports / "container-concurrent.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    if key == "revision":
+        report["revision"] = "e" * 40
+    else:
+        report["source_sha256"]["docx_to_md.py"] = "0" * 64
+    write_report(path, report)
+
+    result = verify("--container-report-dir", str(reports))
+    assert result.returncode == 1
+    assert f"container-concurrent.json: {key} differs" in result.stderr
+
+
+def test_matches_container_candidate_to_desktop_when_supplied(reports):
+    for name in ("container-after.json", "container-concurrent.json"):
+        path = reports / name
+        report = json.loads(path.read_text(encoding="utf-8"))
+        report["revision"] = "e" * 40
+        write_report(path, report)
+
+    standalone = verify("--container-report-dir", str(reports))
+    assert standalone.returncode == 0, standalone.stderr
+    result = verify("--report-dir", str(reports), "--container-report-dir", str(reports))
+    assert result.returncode == 1
+    assert "container-after.json: revision differs" in result.stderr
+
+
+def test_matches_archived_container_baseline_sources_to_desktop(tmp_path):
+    archive = tmp_path / "archive"
+    shutil.copytree(BENCHMARKS, archive)
+    path = archive / "container-before.json"
+    report = json.loads(path.read_text(encoding="utf-8"))
+    report["source_sha256"]["docx_to_md.py"] = "0" * 64
+    write_report(path, report)
+
+    result = subprocess.run([sys.executable, str(archive / "verify.py")],
+                            text=True, capture_output=True, check=False)
+    assert result.returncode == 1
+    assert "container-before.json: source_sha256 differs" in result.stderr

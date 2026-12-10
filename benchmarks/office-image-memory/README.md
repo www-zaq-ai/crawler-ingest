@@ -163,7 +163,7 @@ started by these scripts.
 
 ## Validation and reproduction
 
-- Full regression suite: **248 passed, 2 skipped** (the opt-in frozen cases).
+- Full regression suite: **254 passed, 2 skipped** (the opt-in frozen cases).
 - Explicit frozen RSS/output benchmarks: **2 passed**; additionally all three
   alternating fixed runs pass both strict limits.
 - Ten new real-document/structural cases: styles, math, mixed text/images,
@@ -173,8 +173,10 @@ started by these scripts.
   also retains grouped-image alt text, tables, slide order and notes.
 - `verify.py` checks complete case matrices, three repeats per stage, simultaneous
   worker grouping, input/output/dependency equality, strict local budgets and Linux
-  cgroup limits and events. It also matches each scaling report's converter revision
-  and source hashes to the frozen repeats for that stage.
+  cgroup limits and events. It matches scaling and container converter provenance
+  to the corresponding desktop stage when both are available. Isolated and
+  concurrent candidate containers must use the same revision and converter
+  sources.
 
 Run from the implementation checkout with the existing virtualenv:
 
@@ -211,8 +213,13 @@ docker run --rm --memory 1500000000 --memory-swap 1500000000 \
 # --output /reports/container-after.json and --revision "$(git rev-parse HEAD)".
 # Then use another NEW container, add --concurrent and change the output to
 # /reports/container-concurrent.json. Each container begins a fresh cgroup peak.
-venv/bin/python benchmarks/office-image-memory/verify.py --container-report-dir /tmp/office-image-container
+venv/bin/python benchmarks/office-image-memory/verify.py \
+  --report-dir /tmp/office-image-reports --container-report-dir /tmp/office-image-container
 ```
+
+To check container reports with the documented frozen baseline on their own,
+pass only `--container-report-dir`. Use both directories when measuring a
+different baseline or to check the container candidate against its desktop run.
 
 ## Remaining scope and risks
 
