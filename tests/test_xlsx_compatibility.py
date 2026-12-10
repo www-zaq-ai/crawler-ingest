@@ -10,6 +10,8 @@ from zipfile import ZipFile
 import xml.etree.ElementTree as ET
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.cell.rich_text import CellRichText, TextBlock
+from openpyxl.cell.text import InlineFont
 from openpyxl.chart import BarChart, Reference
 from openpyxl.drawing.image import Image
 from PIL import Image as PILImage
@@ -91,6 +93,35 @@ def assert_compatible(source, output):
 def test_cell_compatibility(tmp_path, title):
     source = tmp_path / "source.xlsx"
     make_workbook(source, {title: CASES[title]})
+    assert_compatible(source, tmp_path / "output.md")
+
+
+def test_explicit_empty_strings_match_blank_cells(tmp_path):
+    source = tmp_path / "source.xlsx"
+    # An empty rich-text run is read as an empty string by openpyxl.
+    empty = CellRichText(TextBlock(InlineFont(b=True), ""))
+    make_workbook(source, {
+        "Empty": [[empty]],
+        "Header": [[empty, "keep"], [1, 2]],
+        "Interior": [["amount", "keep"], [1, 2], [empty, 3]],
+        "Extent": [["value"], [1, empty], [empty]],
+    })
+    assert_compatible(source, tmp_path / "output.md")
+
+
+@pytest.mark.parametrize("headers", [
+    [1, 2.5],
+    [1, "#N/A"],
+    [1, 2.5, 1],
+    [2 ** 63, -1, 2.5],
+    [timedelta(hours=1), timedelta(days=-1, hours=1), timedelta(milliseconds=1)],
+    [timedelta(days=0), timedelta(days=2)],
+    [timedelta(hours=1), "#N/A"],
+    [timedelta(hours=1), timedelta(hours=1)],
+])
+def test_typed_header_index_formatting(tmp_path, headers):
+    source = tmp_path / "source.xlsx"
+    make_workbook(source, {"Sheet": [headers, list(range(len(headers)))]})
     assert_compatible(source, tmp_path / "output.md")
 
 

@@ -19,6 +19,7 @@ Usage:
 """
 
 import argparse
+import shutil
 import stat
 import sys
 import tempfile
@@ -47,26 +48,37 @@ def _write_markdown(input_path: Path, output):
         output.write(_legacy_markdown(input_path))
 
 
+def _destination_mode(path: Path):
+    try:
+        return path.stat().st_mode
+    except FileNotFoundError:
+        return None
+
+
 def convert_file(input_path: Path, output_path: Path, quiet: bool = False) -> bool:
     """Convert a single spreadsheet file to markdown. Returns True on success."""
     try:
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        target_path = output_path.resolve(strict=False)
-        # A private directory protects partial output while ordinary file creation
-        # applies the current umask. No process-global umask change is needed.
+        mode = _destination_mode(output_path)
+        special = mode is not None and not stat.S_ISREG(mode)
+        target_path = output_path if special else output_path.resolve(strict=False)
+        # Regular files stage beside the target for atomic replacement. Special
+        # files can live in directories where only the destination is writable.
         with tempfile.TemporaryDirectory(
-            dir=target_path.parent, prefix=".xlsx-to-md-", suffix=".tmp",
+            dir=None if special else target_path.parent,
+            prefix=".xlsx-to-md-", suffix=".tmp",
         ) as directory:
             temporary_path = Path(directory) / "output.md"
             with temporary_path.open("w", encoding="utf-8", newline="") as output:
                 _write_markdown(input_path, output)
-            try:
-                existing_mode = stat.S_IMODE(target_path.stat().st_mode)
-            except FileNotFoundError:
-                pass
+            mode = _destination_mode(target_path)
+            if mode is not None and not stat.S_ISREG(mode):
+                with temporary_path.open("rb") as completed, target_path.open("wb") as destination:
+                    shutil.copyfileobj(completed, destination)
             else:
-                temporary_path.chmod(existing_mode)
-            temporary_path.replace(target_path)
+                if mode is not None:
+                    temporary_path.chmod(stat.S_IMODE(mode))
+                temporary_path.replace(target_path)
 
         if not quiet:
             print(f"  ✔  {input_path.name}  →  {output_path}")

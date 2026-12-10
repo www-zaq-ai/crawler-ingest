@@ -235,7 +235,7 @@ Converts XLSX files with two read-only **openpyxl** passes: one summarizes colum
 
 Integer text that exceeds Python's configured decimal digit limit or would overflow a float keeps its original spelling, including leading zeros and padding on other text cells in the column. Retained blanks display as `NaN`. With a retained blank, the legacy converter could coerce a float-overflowing identifier to `inf` or `-inf`.
 
-Output is published atomically after successful conversion; a failed conversion preserves any existing destination. Cached formula values are used without recalculating formulas. Chartsheets and embedded images are ignored, as in the previous ordinary XLSX path. Shared strings and workbook metadata still consume memory; the measured RSS target is specific to the benchmark and environment, not a bound for every workbook or a process that already loaded other converters.
+After successful conversion, regular file output is published atomically and existing special destinations such as named pipes receive the completed Markdown directly. A conversion failure preserves the existing destination. Cached formula values are used without recalculating formulas. Chartsheets and embedded images are ignored, as in the previous ordinary XLSX path. Shared strings and workbook metadata still consume memory; the measured RSS target is specific to the benchmark and environment, not a bound for every workbook or a process that already loaded other converters.
 
 ```bash
 # Single file (all sheets)

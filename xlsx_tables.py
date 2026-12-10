@@ -26,6 +26,8 @@ _INTEGER = re.compile(r"[+-]?\d+\Z", re.ASCII)
 _FLOAT_OVERFLOW_DIGITS = str(int(float_info.max) + int(math.ulp(float_info.max)) // 2)
 _ASCII_WHITESPACE = " \t\r\n\v\f"
 _ERROR_HEADER = float("nan")
+_MIN_HEADER_DELTA = timedelta(microseconds=-(2 ** 63) + 1)
+_MAX_HEADER_DELTA = timedelta(microseconds=2 ** 63 - 1)
 _TRUE = {"True", "TRUE", "true"}
 _FALSE = {"False", "FALSE", "false"}
 
@@ -70,6 +72,15 @@ def _numeric(value):
         if _NUMBER.fullmatch(text):
             return float(text)
     return None
+
+
+def _timedelta_text(value):
+    seconds = value.seconds
+    sign = "+" if value.days < 0 else ""
+    text = f"{value.days} days {sign}{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+    if value.microseconds:
+        text += f".{value.microseconds:06d}"
+    return text
 
 
 @dataclass
@@ -175,11 +186,7 @@ class _Column:
                 return "NaT"
             if self.delta_days_only:
                 return f"{value.days} days"
-            seconds = value.seconds
-            sign = "+" if value.days < 0 else ""
-            return f"{value.days} days {sign}{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}" + (
-                f".{value.microseconds:06d}" if value.microseconds else ""
-            )
+            return _timedelta_text(value)
         if value is None:
             return "NaN"
         if self.count and self.boolean and (
@@ -225,7 +232,7 @@ def _cell_text(text):
 
 
 def _headers(values, width):
-    names = [value if value is not None else f"Unnamed: {i}" for i, value in enumerate(values)]
+    names = [value if value != "" else f"Unnamed: {i}" for i, value in enumerate(values)]
     names.extend(f"Unnamed: {i}" for i in range(len(names), width))
     # Reserve explicit suffixes before deduplicating (a,a,a.1 -> a,a.2,a.1).
     reserved = set(names)
@@ -233,7 +240,7 @@ def _headers(values, width):
     next_suffix = {}
     result = [None] * width
     # Explicit names take priority over names assigned to blank header cells.
-    unnamed = {i for i in range(width) if i >= len(values) or values[i] is None}
+    unnamed = {i for i in range(width) if i >= len(values) or values[i] == ""}
     for index in sorted(range(width), key=lambda i: i in unnamed):
         name = names[index]
         candidate = name
@@ -247,8 +254,29 @@ def _headers(values, width):
                 candidate = f"{base}.{suffix}"
             next_suffix[base] = suffix + 1
         used.add(candidate)
-        result[index] = _cell_text(candidate)
-    return result
+        result[index] = candidate
+    return _format_headers(result)
+
+
+def _format_headers(names):
+    # The legacy DataFrame infers the index type after duplicate names become
+    # strings. Homogeneous numeric and timedelta indexes can change spelling.
+    present = [name for name in names if name is not _ERROR_HEADER]
+    if present and all(
+        isinstance(name, timedelta) and _MIN_HEADER_DELTA <= name <= _MAX_HEADER_DELTA
+        for name in present
+    ):
+        return ["NaT" if name is _ERROR_HEADER else _timedelta_text(name) for name in names]
+    if any(type(name) is float for name in names) and all(
+        type(name) in (int, float) for name in names
+    ):
+        integers = [name for name in names if type(name) is int]
+        lowest = min(integers, default=0)
+        highest = max(integers, default=0)
+        # Incompatible signed and unsigned integers keep the index as objects.
+        if -(2 ** 63) <= lowest and highest < 2 ** 64 and not (lowest < 0 and highest >= 2 ** 63):
+            return [_cell_text(float(name)) for name in names]
+    return [_cell_text(name) for name in names]
 
 
 def _write_sheet(sheet, output):
@@ -258,16 +286,17 @@ def _write_sheet(sheet, output):
     headers = []
     width = last_row = 0
     for row_number, row in enumerate(sheet.iter_rows(), 1):
-        if row_number == 1:
-            headers = [_ERROR_HEADER if cell.data_type == "e" else cell.value for cell in row]
         for index, cell in enumerate(row):
-            if cell.value is not None:
+            value = _value(cell)
+            if value != "":
                 width = max(width, index + 1)
                 last_row = row_number
-            if row_number > 1:
+            if row_number == 1:
+                headers.append(value)
+            else:
                 while len(columns) <= index:
                     columns.append(_Column())
-                columns[index].observe(_value(cell), first=row_number == 2)
+                columns[index].observe(value, first=row_number == 2)
     if not width:
         output.write("|\n|  |")
         return

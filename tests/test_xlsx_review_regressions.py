@@ -2,10 +2,13 @@
 
 import os
 import stat
+import subprocess
+import sys
 
 from openpyxl import Workbook
 import pytest
 
+import xlsx_to_md
 from xlsx_to_md import convert_file
 
 
@@ -83,3 +86,32 @@ def test_relative_output_symlink_updates_published_target(tmp_path, existing):
     assert link.readlink() == target.relative_to(link.parent)
     assert link.resolve() == target.resolve()
     assert target.read_bytes() == b"## Sheet\n| value |\n| --- |\n| 7 |"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX FIFO contract")
+@pytest.mark.parametrize("symlink", [False, True], ids=["direct", "symlink"])
+def test_fifo_output_reaches_reader_and_preserves_pipe(tmp_path, symlink):
+    source = tmp_path / "source.xlsx"
+    _workbook(source, "value", [7])
+    fifo = tmp_path / "fifo.md"
+    os.mkfifo(fifo)
+    original = fifo.stat()
+    destination = fifo
+    if symlink:
+        destination = tmp_path / "report.md"
+        destination.symlink_to(fifo.name)
+
+    # Keep a reader connected while the subprocess writes a single small table.
+    reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        subprocess.run(
+            [sys.executable, xlsx_to_md.__file__, source, "--output", destination, "--quiet"],
+            capture_output=True, check=True, timeout=10,
+        )
+        assert os.read(reader, 4096) == b"## Sheet\n| value |\n| --- |\n| 7 |"
+    finally:
+        os.close(reader)
+    assert stat.S_ISFIFO(fifo.stat().st_mode)
+    assert (fifo.stat().st_dev, fifo.stat().st_ino) == (original.st_dev, original.st_ino)
+    if symlink:
+        assert destination.is_symlink()
