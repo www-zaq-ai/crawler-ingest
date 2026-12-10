@@ -117,3 +117,19 @@ def test_boolean_retry_and_equal_integer_objects(tmp_path, values, cells):
 def test_oversized_text_identifier_preserves_workbook(tmp_path, digits):
     identifier = "9" * digits
     assert_published(tmp_path, [identifier, "text"], [identifier, "text"])
+
+
+@pytest.mark.parametrize("sign", ["", "-"])
+def test_oversized_padded_identifier_preserves_column(tmp_path, sign):
+    identifier = sign + "0" * 5000 + "1"
+    assert_published(tmp_path, [identifier, "002"], [identifier, "002"])
+
+
+def test_short_padded_values_remain_numeric(tmp_path):
+    assert_published(tmp_path, ["001", "002"], ["1", "2"])
+
+
+def test_float_overflow_identifier_with_blank_preserves_identifier(tmp_path):
+    # The legacy converter coerces the identifier to inf when a blank is present.
+    identifier = "9" * 310
+    assert_published(tmp_path, [identifier, None], [identifier, "NaN"])

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 import math
 import re
-from sys import float_info
+from sys import float_info, get_int_max_str_digits
 from typing import TextIO
 
 
@@ -57,6 +57,11 @@ def _numeric(value):
         if _INTEGER.fullmatch(text):
             if len(text) < len(_FLOAT_OVERFLOW_DIGITS):
                 return int(text)
+            # Count leading zeros toward Python's decimal conversion limit.
+            # An over-limit token leaves the whole column in its original form.
+            digit_limit = get_int_max_str_digits()
+            if digit_limit and len(text) - (text[0] in "+-") > digit_limit:
+                return None
             digits = text.lstrip("+-0")
             if (len(digits), digits) >= (len(_FLOAT_OVERFLOW_DIGITS), _FLOAT_OVERFLOW_DIGITS):
                 return None
