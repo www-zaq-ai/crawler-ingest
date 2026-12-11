@@ -14,7 +14,7 @@ A pipeline that converts PDFs into clean, vector-DB-ready markdown — extractin
 - **Image-region text cleanup** — removes OCR artifacts from text overlapping image bounding boxes
 - **Page separators** — `<!-- page: N -->` comments for downstream chunkers
 - **DOCX → Markdown** conversion using markitdown (tables, headings, lists)
-- **XLSX → Markdown** conversion using markitdown (multi-sheet, markdown tables)
+- **XLSX → Markdown** conversion using read-only openpyxl (multi-sheet, incremental markdown tables)
 - **PPTX → Markdown** conversion using markitdown (slide text, titles, speaker notes)
 - **Markdown → PDF** conversion (the reverse direction) using markdown-pdf — self-contained, no external engine
 - **Image deduplication** using perceptual hashing
@@ -231,7 +231,11 @@ python pptx_to_md.py slides.pptx --quiet
 
 ### XLSX → Markdown
 
-Converts Excel and CSV files to markdown using **markitdown**. Each sheet becomes an `## H2` section containing a markdown table.
+Converts XLSX files with two read-only **openpyxl** passes: one summarizes column types and used ranges, and one writes Markdown rows directly. It avoids DataFrames, HTML trees, and whole-document strings. XLS and CSV continue to use **markitdown**, loaded only when needed. Each worksheet becomes an `## H2` section containing a markdown table.
+
+Integer text that exceeds Python's configured decimal digit limit or would overflow a float keeps its original spelling, including leading zeros and padding on other text cells in the column. Retained blanks display as `NaN`. With a retained blank, the legacy converter could coerce a float-overflowing identifier to `inf` or `-inf`.
+
+After successful conversion, regular file output is published atomically and existing special destinations such as named pipes receive the completed Markdown directly. A conversion failure preserves the existing destination. Cached formula values are used without recalculating formulas. Chartsheets and embedded images are ignored, as in the previous ordinary XLSX path. Shared strings and workbook metadata still consume memory; the measured RSS target is specific to the benchmark and environment, not a bound for every workbook or a process that already loaded other converters.
 
 ```bash
 # Single file (all sheets)

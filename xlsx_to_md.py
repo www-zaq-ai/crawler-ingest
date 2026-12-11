@@ -1,8 +1,8 @@
 """
 xlsx_to_md.py — Convert .xlsx / .xls / .csv files to clean markdown.
 
-Uses markitdown[xlsx,xls] for conversion. Each sheet becomes an H2 section
-containing a markdown table.
+Streams XLSX worksheet tables with openpyxl; uses markitdown for XLS/CSV.
+Each sheet becomes an H2 section containing a markdown table.
 
 Usage:
     # Single file (all sheets)
@@ -19,28 +19,66 @@ Usage:
 """
 
 import argparse
+import shutil
+import stat
 import sys
+import tempfile
 from pathlib import Path
 
-try:
-    from markitdown import MarkItDown
-except ImportError:
-    print("markitdown is not installed. Run: pip install 'markitdown[xlsx,xls]'")
-    sys.exit(1)
+from xlsx_tables import write_xlsx_markdown
 
 SUPPORTED_EXTENSIONS = {".xlsx", ".xls", ".csv"}
 
-_converter = MarkItDown()
+_converter = None
+
+
+def _legacy_markdown(input_path: Path) -> str:
+    global _converter
+    if _converter is None:
+        from markitdown import MarkItDown
+
+        _converter = MarkItDown()
+    return _converter.convert(str(input_path)).text_content
+
+
+def _write_markdown(input_path: Path, output):
+    if input_path.suffix.lower() == ".xlsx":
+        write_xlsx_markdown(input_path, output)
+    else:
+        output.write(_legacy_markdown(input_path))
+
+
+def _destination_mode(path: Path):
+    try:
+        return path.stat().st_mode
+    except FileNotFoundError:
+        return None
 
 
 def convert_file(input_path: Path, output_path: Path, quiet: bool = False) -> bool:
     """Convert a single spreadsheet file to markdown. Returns True on success."""
     try:
-        result = _converter.convert(str(input_path))
-        markdown = result.text_content
-
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        output_path.write_text(markdown, encoding="utf-8")
+        mode = _destination_mode(output_path)
+        special = mode is not None and not stat.S_ISREG(mode)
+        target_path = output_path if special else output_path.resolve(strict=False)
+        # Regular files stage beside the target for atomic replacement. Special
+        # files can live in directories where only the destination is writable.
+        with tempfile.TemporaryDirectory(
+            dir=None if special else target_path.parent,
+            prefix=".xlsx-to-md-", suffix=".tmp",
+        ) as directory:
+            temporary_path = Path(directory) / "output.md"
+            with temporary_path.open("w", encoding="utf-8", newline="") as output:
+                _write_markdown(input_path, output)
+            mode = _destination_mode(target_path)
+            if mode is not None and not stat.S_ISREG(mode):
+                with temporary_path.open("rb") as completed, target_path.open("wb") as destination:
+                    shutil.copyfileobj(completed, destination)
+            else:
+                if mode is not None:
+                    temporary_path.chmod(stat.S_IMODE(mode))
+                temporary_path.replace(target_path)
 
         if not quiet:
             print(f"  ✔  {input_path.name}  →  {output_path}")
@@ -94,7 +132,7 @@ def process_folder(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Convert .xlsx / .xls / .csv files to markdown (markitdown).",
+        description="Convert .xlsx / .xls / .csv files to markdown.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
     )
