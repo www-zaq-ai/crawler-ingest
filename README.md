@@ -182,6 +182,81 @@ python pipeline.py --input-folder ./crawled/pdfs --output-folder ./markdown
 
 ## 📝 Document Conversion
 
+Office converters produce final Markdown with image descriptions when passed
+`--describe-images`, for example `python docx_to_md.py report.docx --describe-images`.
+The same flag works with `pptx_to_md.py`, `xlsx_to_md.py` and folder conversion.
+Use `--images-dir` separately for caller-owned extraction artifacts; description
+mode cleans its temporary images. These flags are mutually exclusive.
+Opt-in conversion includes pictures in referenced DOCX footnotes and endnotes.
+Word and PowerPoint text containing Markdown image examples stays literal.
+Embedded pictures are inventoried separately. Folder artifact allocation compares
+Unicode-normalized, case-folded relative names and disambiguates collisions with
+full input names and, when needed, numbered suffixes. If a generated file would
+occupy a directory required by another output, the opt-in batch reports the
+conflict before writing any documents.
+Description reports default to `<output>.result.json`; use `--report` for a
+custom single-file report or `--report-folder` for folder reports. Partial or
+failed descriptions exit nonzero and do not replace final Markdown.
+Run a converter with `--help` for vision configuration, prompt and timeout options.
+Existing converter invocations retain their behavior.
+The compatibility CLI `python office_pipeline.py input.docx --output final.md`
+also uses guarded publication and prints a JSON status/error summary.
+
+ZAQ continues to invoke `docx_to_md.py`, `pptx_to_md.py`, or `xlsx_to_md.py`.
+Fetch `office_images.py`, `office_pipeline.py`, `markdown_images.py`, and
+`office_paths.py` alongside the converter scripts from the same pinned
+crawler-ingest revision. Update the revision pin and fetch list in the ZAQ
+repository as a separate change.
+
+A description report with `status: success` certifies the published Markdown.
+Publication stages both artifacts, installs a failed `publication_incomplete`
+report, replaces Markdown, then installs success. If final report installation
+fails, new Markdown can exist with a failed report. Rerun the conversion to
+recover; treat incomplete reports as failures. Staging or initial invalidation
+failure preserves the previous pair. Ordinary exits remove private `.office-*`
+files; abrupt termination may leave them beside outputs. Recovery ignores these
+files; remove leftovers only when no conversion is active. This protocol covers
+process interruption; it does not promise concurrent publication to the same
+paths, two-file atomicity, or power-loss durability.
+
+### Reading Office image reports
+
+With `--images-dir`, each output has an extraction manifest named
+`<output>.images.json`. In schema version 1, `assets` contains one record per
+distinct source image. Its `id` and `source_sha256` are the SHA-256 of the
+original bytes. A ready asset also records the saved PNG's `filename`, `mime`
+and `sha256`. Use `source_mime` to identify the source media type.
+
+Each placement has its own entry in `occurrences`. Its `asset_id` links back
+to the asset, and its `url` points from the Markdown file to the saved image
+when extraction succeeds. For example, this excerpt from a spreadsheet
+occurrence identifies the second picture in document order:
+
+```json
+{
+  "order": 2,
+  "worksheet": "Budget",
+  "worksheet_index": 1,
+  "anchor_type": "oneCellAnchor",
+  "cell": "C4",
+  "from": {"col": 2, "colOff": 0, "row": 3, "rowOff": 0}
+}
+```
+
+- In DOCX, `order` starts at 1 and follows the pictures in the converted document.
+- In PPTX, `slide` and `slide_occurrence` give the slide number and the picture's one-based position on that slide.
+- In XLSX, `worksheet_index` starts at 1 in workbook order. Cell anchors use A1 notation and retain the zero-based OOXML row and column in `from` and, for two-cell anchors, `to`. An absolute anchor has `cell: null` and a `pos`. Position, extent and cell-offset measurements use English Metric Units (EMUs).
+
+With `--describe-images`, the result JSON includes the extraction `manifest`
+when available. If the same picture appears three times and all descriptions
+succeed, it contributes 1 to `described_assets` and 3 to `described_occurrences`.
+Read `markdown` on `success`. On `partial` or `failed` it is null. Each
+`errors` entry has a `code` and may include a `message`, `asset_id` or
+`occurrence` identifying the affected placement.
+
+High-bit-depth grayscale JPEG 2000 and PGM drawings can lose contrast during
+PNG normalization even when extraction reports success. [Known limitation, issue #20](https://github.com/www-zaq-ai/crawler-ingest/issues/20).
+
 ### DOCX → Markdown
 
 Converts Word documents to clean markdown using **markitdown**.
@@ -231,11 +306,13 @@ python pptx_to_md.py slides.pptx --quiet
 
 ### XLSX → Markdown
 
-Converts XLSX files with two read-only **openpyxl** passes: one summarizes column types and used ranges, and one writes Markdown rows directly. It avoids DataFrames, HTML trees, and whole-document strings. XLS and CSV continue to use **markitdown**, loaded only when needed. Each worksheet becomes an `## H2` section containing a markdown table.
+By default, XLSX conversion uses two read-only **openpyxl** passes: one summarizes column types and used ranges, and one writes Markdown rows directly. It avoids DataFrames, HTML trees, and whole-document strings. Standard XLS and CSV conversion uses **markitdown**, loaded only when needed. Each worksheet becomes an `## H2` section containing a markdown table.
 
 Integer text that exceeds Python's configured decimal digit limit or would overflow a float keeps its original spelling, including leading zeros and padding on other text cells in the column. Retained blanks display as `NaN`. With a retained blank, the legacy converter could coerce a float-overflowing identifier to `inf` or `-inf`.
 
-After successful conversion, regular file output is published atomically and existing special destinations such as named pipes receive the completed Markdown directly. A conversion failure preserves the existing destination. Cached formula values are used without recalculating formulas. Chartsheets and embedded images are ignored, as in the previous ordinary XLSX path. Shared strings and workbook metadata still consume memory; the measured RSS target is specific to the benchmark and environment, not a bound for every workbook or a process that already loaded other converters.
+The streaming converter publishes regular file output atomically and sends completed Markdown directly to existing special destinations such as named pipes. A conversion failure preserves the existing destination. It uses cached formula values and ignores chartsheets and embedded images. Shared strings and workbook metadata still consume memory. The measured RSS target applies to the streaming benchmark and its environment.
+
+Use `--describe-images` or `--images-dir` to process embedded XLSX images. These modes render worksheet tables through pandas and MarkItDown and preserve the sheet identity used to associate each image with its worksheet.
 
 ```bash
 # Single file (all sheets)

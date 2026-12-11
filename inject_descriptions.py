@@ -9,6 +9,23 @@ import re
 import argparse
 from pathlib import Path
 from typing import Dict, Optional
+from urllib.parse import unquote, urlsplit
+
+from markdown_images import MarkdownImage, SpreadsheetTables, escape_text, iter_images
+from office_paths import manifest_path
+
+
+def _spreadsheet_tables(md_path):
+    try:
+        with manifest_path(md_path).open(encoding='utf-8') as stream:
+            manifest = json.load(stream)
+    except (OSError, ValueError):
+        return None
+    if isinstance(manifest, dict):
+        tables = manifest.get('spreadsheet_tables')
+        if manifest.get('source_format') in ('xlsx', 'csv') and isinstance(tables, dict):
+            return tables
+    return None
 
 
 def load_descriptions(json_file: str) -> Dict[str, str]:
@@ -42,7 +59,7 @@ def inject_descriptions(md_file: str, descriptions: Dict[str, str],
         md_file: Path to markdown file
         descriptions: Dict of image filename -> description
         output_file: Output file path (default: overwrite original)
-        format_style: How to format injected text ('blockquote', 'paragraph', 'section')
+        format_style: How to format injected text ('blockquote', 'paragraph', 'section', 'inline', 'auto')
     
     Returns:
         Tuple: (modified_content, replacement_count)
@@ -54,17 +71,19 @@ def inject_descriptions(md_file: str, descriptions: Dict[str, str],
     
     with open(md_path, 'r', encoding='utf-8') as f:
         content = f.read()
+    fingerprints = _spreadsheet_tables(md_path)
+    tables = None
+    if fingerprints is not None:
+        tables = SpreadsheetTables()
+        content = tables.protect_markdown(content, fingerprints)
     
     replacement_count = 0
     
-    # Pattern to match markdown images: ![alt](path)
-    image_pattern = r'!\[([^\]]*)\]\(([^\)]+)\)'
-    
     def replace_image(match):
         nonlocal replacement_count
-        alt_text = match.group(1)
-        image_path = match.group(2)
-        image_filename = Path(image_path).name
+        image_filename = (Path(unquote(urlsplit(match.url).path)).name
+                          if format_style == 'auto' else Path(match.url).name)
+        original = content[match.start:match.end]
         
         # Check if we have a description for this image
         if image_filename in descriptions:
@@ -73,10 +92,22 @@ def inject_descriptions(md_file: str, descriptions: Dict[str, str],
             # Skip error entries
             if description.startswith('ERROR:'):
                 print(f"  ⚠ Skipping {image_filename}: {description}")
-                return match.group(0)
+                return original
             
             replacement_count += 1
             
+            if format_style == 'auto':
+                # The Office path opts into literal descriptions and context-aware
+                # layout. Legacy styles retain their established formatting.
+                before = content[content.rfind('\n', 0, match.start) + 1:match.start]
+                line_end = content.find('\n', match.end)
+                after = content[match.end:line_end if line_end >= 0 else len(content)]
+                literal = escape_text(description)
+                if before.strip() or after.strip():
+                    return f' {literal} '
+                quoted = '\n'.join('> ' + escape_text(line) for line in description.splitlines())
+                return f'\n> **[Image: {image_filename}]**\n{quoted}\n'
+
             # Format based on style
             if format_style == 'blockquote':
                 # Use blockquote for clear separation
@@ -99,13 +130,27 @@ def inject_descriptions(md_file: str, descriptions: Dict[str, str],
                 return f'\n> **[Image: {image_filename}]**\n> {description}\n'
         
         # Keep original if no description found
-        return match.group(0)
+        return original
     
     # Replace images with descriptions
-    modified_content = re.sub(image_pattern, replace_image, content)
+    pieces, cursor = [], 0
+    if format_style == 'auto' or tables is not None:
+        images = iter_images(content)
+    else:
+        # Keep PDF/legacy matching and formatting unchanged. The Office pipeline
+        # explicitly opts into the more complete reader and safe formatting.
+        images = (MarkdownImage(match.start(), match.end(), match[1], match[2])
+                  for match in re.finditer(r'!\[([^\]]*)\]\(([^\)]+)\)', content))
+    for image in images:
+        pieces.extend((content[cursor:image.start], replace_image(image)))
+        cursor = image.end
+    pieces.append(content[cursor:])
+    modified_content = ''.join(pieces)
     
     # Clean up excessive blank lines
     modified_content = re.sub(r'\n{4,}', '\n\n\n', modified_content)
+    if tables is not None:
+        modified_content = tables.restore(modified_content)
     
     # Write output
     if output_file:
@@ -207,6 +252,7 @@ Format styles:
   - paragraph: Bold header with paragraph
   - section: Use #### heading
   - inline: Plain text without image filename
+  - auto: Literal text inline in tables/headings/prose, blockquotes for standalone images
         """
     )
     
@@ -216,7 +262,7 @@ Format styles:
     parser.add_argument('--folder', help='Process all .md files in folder')
     parser.add_argument('--output-folder', help='Output folder for processed files')
     parser.add_argument('--format', dest='format_style', 
-                       choices=['blockquote', 'paragraph', 'section', 'inline'],
+                       choices=['blockquote', 'paragraph', 'section', 'inline', 'auto'],
                        default='blockquote',
                        help='Format style for injected descriptions (default: blockquote)')
     
