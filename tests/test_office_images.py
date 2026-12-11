@@ -166,25 +166,49 @@ def test_tiff_normalization_and_exact_byte_dedup(tmp_path, extension):
         assert image.convert('RGB').tobytes() == original.convert('RGB').tobytes()
 
 
-def test_xlsx_preserves_16bit_grayscale_png_samples(tmp_path):
+def extract_xlsx_test_image(tmp_path, payload, mime):
     import xlsx_to_md
 
-    samples = (0, 1024, 32768, 65535)
-    buffer = BytesIO()
-    with Image.frombytes('I;16', (len(samples), 1), struct.pack('<4H', *samples)) as image:
-        image.save(buffer, format='PNG', transparency=1024)
-    payload = buffer.getvalue()
-    changed = replace_asset(tmp_path, 'xlsx', payload)
+    changed = replace_asset(tmp_path, 'xlsx', payload, mime)
     output = tmp_path / 'out.md'
     images = tmp_path / 'assets'
     assert xlsx_to_md.convert_file(changed, output, images_dir=images)
     manifest = json.loads(manifest_path(output).read_text())
     asset_id = hashlib.sha256(payload).hexdigest()
     asset = next(asset for asset in manifest['assets'] if asset['id'] == asset_id)
-    with Image.open(images / asset['filename']) as image:
+    assert asset['source_mime'] == mime
+    return images / asset['filename']
+
+
+@pytest.mark.parametrize(('source_format', 'mode', 'byte_order', 'mime', 'white_is_zero'), [
+    ('PNG', 'I;16', '<', 'image/png', False),
+    ('TIFF', 'I;16', '<', 'image/tiff', False),
+    ('TIFF', 'I;16', '<', 'image/tiff', True),
+    ('TIFF', 'I;16B', '>', 'image/tiff', False),
+], ids=['png', 'tiff-little-endian', 'tiff-white-is-zero', 'tiff-big-endian'])
+def test_xlsx_preserves_16bit_grayscale_intensities(tmp_path, source_format, mode, byte_order, mime, white_is_zero):
+
+    samples = (0, 1024, 32768, 65535)
+    buffer = BytesIO()
+    options = {'transparency': 1024} if source_format == 'PNG' else {}
+    if white_is_zero:
+        options = {'tiffinfo': {262: 0}}  # PhotometricInterpretation: WhiteIsZero
+    with Image.frombytes(mode, (len(samples), 1), struct.pack(f'{byte_order}4H', *samples)) as image:
+        image.save(buffer, format=source_format, **options)
+    payload = buffer.getvalue()
+    with Image.open(extract_xlsx_test_image(tmp_path, payload, mime)) as image:
         assert image.format == 'PNG'
-        assert image.get_flattened_data() == samples
-        assert image.info['transparency'] == 1024
+        expected = (65535, 64511, 32767, 0) if white_is_zero else samples
+        assert image.get_flattened_data() == expected
+        if source_format == 'PNG':
+            assert image.info['transparency'] == 1024
+
+
+def test_xlsx_scales_12bit_tiff_to_png_intensities(tmp_path):
+    payload = (MATERIAL / 'assets/grayscale-12bit.tif').read_bytes()
+    with Image.open(extract_xlsx_test_image(tmp_path, payload, 'image/tiff')) as image:
+        # The TIFF stores 0, 13, 255, 1024, 2048 and 4095 on a 12-bit scale.
+        assert image.get_flattened_data() == (0, 208, 4081, 16388, 32776, 65535)
 
 
 def test_distinct_originals_are_not_perceptually_deduplicated(tmp_path):

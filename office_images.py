@@ -23,6 +23,7 @@ from xml.etree import ElementTree as ET
 from zipfile import ZipFile, is_zipfile
 
 from PIL import Image, UnidentifiedImageError
+from PIL.TiffImagePlugin import BITSPERSAMPLE, PHOTOMETRIC_INTERPRETATION
 
 from markdown_images import SpreadsheetTables, escape_text, iter_images
 from office_paths import manifest_path, validate_artifact_paths
@@ -116,8 +117,18 @@ class Extraction:
                 image.load()
                 # PNG is lossless and accepted by the existing vision path.
                 normalized = BytesIO()
-                if image.format == 'PNG' and image.mode == 'I;16':
-                    # RGB/RGBA conversion clips 16-bit grayscale samples to 8 bits.
+                if image.format == 'TIFF' and image.mode in {'I;16', 'I;16B'}:
+                    bits, = image.tag_v2[BITSPERSAMPLE]
+                    white_is_zero = image.tag_v2.get(PHOTOMETRIC_INTERPRETATION, 0) == 0
+                    if bits == 16 and not white_is_zero:
+                        image.save(normalized, format='PNG')
+                    else:
+                        # PNG uses 65535 for white. Pillow exposes the raw TIFF samples.
+                        scale = 65535 / ((1 << bits) - 1)
+                        gain, offset = (-scale, 65535) if white_is_zero else (scale, 0)
+                        with image.point(lambda sample: sample * gain + offset + 0.5) as grayscale:
+                            grayscale.save(normalized, format='PNG')
+                elif image.format == 'PNG' and image.mode == 'I;16':
                     image.save(normalized, format='PNG')
                 else:
                     mode = 'RGBA' if 'A' in image.getbands() or 'transparency' in image.info else 'RGB'
@@ -345,7 +356,7 @@ def _safe_labels(source, extension):
         parts = _docx_parts(package) if extension == '.docx' else None
         if parts:
             word_tokens = {}
-            for index, char in enumerate('~`![]\\', 1):
+            for index, char in enumerate('<~`![]\\', 1):
                 token = f'office-text-{nonce}-{index}-end'
                 word_tokens[ord(char)] = token
                 text_tokens[token] = '\\' + char

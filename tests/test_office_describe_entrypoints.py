@@ -467,10 +467,14 @@ def test_folder_api_copies_options_and_consumes_stdin_once(
 def test_handled_path_failure_never_falls_through_to_legacy(
         converter, tmp_path, monkeypatch):
     def forbidden(*args, **kwargs):
-        pytest.fail('Legacy conversion must not run after a handled failure')
-    monkeypatch.setattr(converter._converter, 'convert', forbidden)
-    local = tmp_path / source(converter).name
-    shutil.copyfile(source(converter), local)
+        pytest.fail('Standard conversion must not run after a handled failure')
+    original = source(converter)
+    if original.suffix == '.xlsx':
+        monkeypatch.setattr(converter, '_write_markdown', forbidden)
+    else:
+        monkeypatch.setattr(converter._converter, 'convert', forbidden)
+    local = tmp_path / original.name
+    shutil.copyfile(original, local)
     before = local.read_bytes()
     assert converter.convert_file(local, local, images_dir=tmp_path / 'images') is False
     assert local.read_bytes() == before
@@ -522,6 +526,37 @@ def test_spreadsheet_batch_allocation_handles_nested_and_fallback_collisions(
             assert outcome['source_format'] == input_path.suffix[1:]
             assert bool(outcome['occurrences']) == (input_path.suffix == '.xlsx')
     assert len({p for pair in allocated.values() for p in pair}) == 12
+
+
+@pytest.mark.parametrize(('mode', 'directory'), [
+    ('describe', 'x.md'),
+    ('describe', 'x.md.result.json'),
+    ('extract', 'x.md.images.json'),
+])
+def test_batch_rejects_file_directory_conflict_before_writing(tmp_path, mode, directory):
+    import xlsx_to_md
+
+    inputs, outputs = tmp_path / 'in', tmp_path / 'out'
+    nested = inputs / directory / 'hello.csv'
+    nested.parent.mkdir(parents=True)
+    nested.write_text('Item,Count\nNested,1\n')
+    first = inputs / 'x.csv'
+    first.write_text('Item,Count\nFirst,1\n')
+    assets = tmp_path / 'assets'
+    options = {'describe_images': True} if mode == 'describe' else {'images_dir': assets}
+
+    with pytest.raises(ValueError) as error:
+        xlsx_to_md.process_folder(inputs, outputs, **options)
+    for path in (first, nested, outputs / directory):
+        assert str(path) in str(error.value)
+    assert not outputs.exists()
+    assert not assets.exists()
+
+    # The dotted directory alone is a valid batch.
+    first.unlink()
+    assert xlsx_to_md.process_folder(inputs, outputs, **options) == {
+        'total': 1, 'success': 1, 'failed': 0}
+    assert 'Nested' in (outputs / directory / 'hello.md').read_text()
 
 
 @pytest.mark.parametrize('alias', ['output', 'sidecar', 'sibling_source'])
@@ -1534,6 +1569,8 @@ def test_docx_revisions_in_note_references_and_contents(tmp_path, vision, kind, 
     pytest.param(('![example](demo.png)',), True, id='image-example'),
     pytest.param(('!', '[example]', '(demo.png)'), True, id='split-image-example'),
     pytest.param(('![example](demo.png)',), False, id='image-free-example'),
+    pytest.param(('Type <', 'img src="diagram.png"> here.'), True, id='split-html-example'),
+    pytest.param(('<img src="diagram.png">',), False, id='image-free-html-example'),
 ])
 def test_docx_cli_keeps_picture_syntax_in_word_text_literal(
         tmp_path, monkeypatch, vision, runs, with_pictures):
@@ -1579,6 +1616,15 @@ def test_docx_cli_keeps_picture_syntax_in_word_text_literal(
     assert re.findall(r'Raster ([A-C])\b', markdown) == expected
     assert [call['asset'] for call in vision['calls']] == unique
     assert len(vision['configs']) == int(with_pictures)
+
+    extracted = tmp_path / 'extraction.md'
+    assert invoke(converter, monkeypatch, [local, '--images-dir', tmp_path / 'assets',
+                                          '--output', extracted]) == 0
+    for published, picture_count in ((output, 0), (extracted, len(expected))):
+        html = MarkdownIt('commonmark').enable('table').render(published.read_text())
+        document = BeautifulSoup(html, 'html.parser')
+        assert document.p.get_text() == ''.join(runs)
+        assert len(document.select('img')) == picture_count
 
 
 @pytest.mark.parametrize('destination', ['markdown', 'report'])

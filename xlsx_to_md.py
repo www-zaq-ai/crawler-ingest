@@ -68,12 +68,11 @@ def convert_file(input_path: Path, output_path: Path, quiet: bool = False,
     CLI --help lists vision options; Python uses corresponding underscored names.
     """
     try:
-        from office_pipeline import _dispatch_office_mode
-        handled = _dispatch_office_mode(input_path, output_path, quiet,
-            images_dir=images_dir, describe_images=describe_images,
-            report=report, **description_options)
-        if handled is not None:
-            return handled
+        if images_dir is not None or describe_images or report is not None or description_options:
+            from office_pipeline import _dispatch_office_mode
+            return _dispatch_office_mode(input_path, output_path, quiet,
+                images_dir=images_dir, describe_images=describe_images,
+                report=report, **description_options)
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         mode = _destination_mode(output_path)
@@ -116,9 +115,10 @@ def process_folder(
     **description_options,
 ) -> dict:
     """Convert all spreadsheet files in a folder. Returns a summary dict."""
-    from office_pipeline import _prepare_folder_options
-    description_options = _prepare_folder_options(
-        describe_images, images_dir, report_folder, description_options)
+    if images_dir is not None or describe_images or report_folder is not None or description_options:
+        from office_pipeline import _prepare_folder_options
+        description_options = _prepare_folder_options(
+            describe_images, images_dir, report_folder, description_options)
     files = sorted(
         f for f in input_folder.rglob("*") if f.suffix.lower() in SUPPORTED_EXTENSIONS
     )

@@ -233,6 +233,18 @@ def _folder_office_paths(files, input_folder, output_folder, report_folder=None,
         paths[path] = (output, sidecar)
         artifacts.extend((output, sidecar))
     validate_artifact_paths(files, artifacts, images_dir=images_dir, system_prompt_file=system_prompt_file)
+    # A generated file cannot also be a parent directory of another destination.
+    files_by_path = {Path(portable_path_key(artifact.resolve())): (source, artifact)
+                     for source, pair in paths.items() for artifact in pair}
+    required_dirs = {key.parent: str(source) for key, (source, _) in files_by_path.items()}
+    if images_dir is not None:
+        required_dirs[Path(portable_path_key(Path(images_dir).resolve()))] = 'the images directory'
+    for directory, owner in required_dirs.items():
+        for ancestor in (directory, *directory.parents):
+            if ancestor in files_by_path:
+                source, artifact = files_by_path[ancestor]
+                raise ValueError(f'{source} would write {artifact} as a file, '
+                                 f'but {owner} requires it as a directory')
     return paths
 
 
