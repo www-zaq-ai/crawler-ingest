@@ -1,0 +1,295 @@
+{
+  "revision": "212a775d577f3ebe4566d48d31e570ed91d35649",
+  "python": "3.13.0 (main, Nov  5 2024, 14:06:46) [Clang 15.0.0 (clang-1500.1.0.2.5)]",
+  "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "architecture": "arm64",
+  "concurrent": false,
+  "consumer_baseline_bytes": null,
+  "consumer_note": "No ZAQ application started; cgroup baseline is supervisor/container only.",
+  "source_sha256": {
+    "docx_to_md.py": "93b8dd7138d19e9bb355855d2b325418b1c34ead69a22a2d312a0e1df82d73c2",
+    "pptx_to_md.py": "62a458cda801d2d8a7bf3e68cad5632fa886c83a3748b98130069361e5dca69d"
+  },
+  "runs": [
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 217.453125,
+          "elapsed_seconds_including_import": 0.8215417499886826,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "distinct-4x4.docx",
+          "fixture_sha256": "3a77488ee574f7e77403138386d5bd93c3e82e5eb9c7fb7aa61c27c3c3117ff3",
+          "input_bytes": 3154427,
+          "output_sha256": "1b8940c545e004eaa48b3281a043a443d0cca306013bc1189a11ff39b8fc8c0a",
+          "output_bytes": 1262
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.9881341670406982,
+      "sampled_process_tree_peak_bytes": 228360192,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": null,
+      "cgroup_after": null
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 139.703125,
+          "elapsed_seconds_including_import": 0.44719800003804266,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "shared-image-1.docx",
+          "fixture_sha256": "8820c690c1a8c87bc34c57ef3620874fbdf6c8ee25b974f5544f1f0bde541af1",
+          "input_bytes": 789104,
+          "output_sha256": "4cb90f2d9a621d4b40e794206df1ebc0c821f1fe8f2faf733267e407752bbcd3",
+          "output_bytes": 77
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.5924413339234889,
+      "sampled_process_tree_peak_bytes": 146505728,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": null,
+      "cgroup_after": null
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 218.234375,
+          "elapsed_seconds_including_import": 0.5240743330214173,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "shared-image-16.docx",
+          "fixture_sha256": "02432602a55597412f2af186319f610b6e94e7fa8b95ac9cfbf6f9bce79ac547",
+          "input_bytes": 789509,
+          "output_sha256": "1b8940c545e004eaa48b3281a043a443d0cca306013bc1189a11ff39b8fc8c0a",
+          "output_bytes": 1262
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.6505655829096213,
+      "sampled_process_tree_peak_bytes": 229244928,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": null,
+      "cgroup_after": null
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 304.828125,
+          "elapsed_seconds_including_import": 0.6180023750057444,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "shared-image-32.docx",
+          "fixture_sha256": "e00f88863e04462325d18fec56b979fa8baab28bed1ba85dfb8d62051110be5f",
+          "input_bytes": 789891,
+          "output_sha256": "66093b3ef3e2bed50b62267b7dfaa0266b8c903d0597aa9a1e493d91aab885b4",
+          "output_bytes": 2526
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.7637101669097319,
+      "sampled_process_tree_peak_bytes": 319946752,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": null,
+      "cgroup_after": null
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 471.390625,
+          "elapsed_seconds_including_import": 0.8162742499262094,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "shared-image-64.docx",
+          "fixture_sha256": "fe7847ec72dd13820f63238207eec4011d25edf2a01cb7b8c63e61c3c2956cd0",
+          "input_bytes": 790637,
+          "output_sha256": "40f2b220a5a71b15443393615766d16bd37a4d2ccd14a19622db18218923b819",
+          "output_bytes": 5054
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.9403528749244288,
+      "sampled_process_tree_peak_bytes": 494469120,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": null,
+      "cgroup_after": null
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 135.03125,
+          "elapsed_seconds_including_import": 0.4473319159587845,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "distinct-4x4.pptx",
+          "fixture_sha256": "8a7380104ca843f826c16539ad149462fda370efc039924f8ee32e0922d55ddc",
+          "input_bytes": 3196593,
+          "output_sha256": "5eb3ab2603ae90ba4bcd54f3b9568e131077039575cb0dd0b23ad9495abe3609",
+          "output_bytes": 1461
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.5758075000485405,
+      "sampled_process_tree_peak_bytes": 141787136,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": null,
+      "cgroup_after": null
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 133.140625,
+          "elapsed_seconds_including_import": 0.43835358298383653,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "shared-image-1.pptx",
+          "fixture_sha256": "bcc417567da2d15713f7725b5850edb3f57354237901e5844a4a8aacaa9d2627",
+          "input_bytes": 816124,
+          "output_sha256": "51366c9acee94a6d2cf948b2ffe297057f2469f82934cb9b1e7a2f82b2409adb",
+          "output_bytes": 89
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.5815952500561252,
+      "sampled_process_tree_peak_bytes": 139886592,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": null,
+      "cgroup_after": null
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 133.296875,
+          "elapsed_seconds_including_import": 0.4387677920749411,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "shared-image-16.pptx",
+          "fixture_sha256": "b6ecdeba5c73ea356f1ee80fdf3ff113bc649e1ec40e4016d90d240d5ae52671",
+          "input_bytes": 831753,
+          "output_sha256": "5eb3ab2603ae90ba4bcd54f3b9568e131077039575cb0dd0b23ad9495abe3609",
+          "output_bytes": 1461
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.5780374170280993,
+      "sampled_process_tree_peak_bytes": 140050432,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": null,
+      "cgroup_after": null
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 132.984375,
+          "elapsed_seconds_including_import": 0.4493892500177026,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "shared-image-32.pptx",
+          "fixture_sha256": "549f5c3c734cc8c3cb0f03f65afd2fa4e98c8df0e2b3b6d82ae7c189b5f65cf3",
+          "input_bytes": 848431,
+          "output_sha256": "c1d95e505c9d4601a5a686128e25e3097121da1d9ec5385dc4b9e38b38310abc",
+          "output_bytes": 2933
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.5775566670345142,
+      "sampled_process_tree_peak_bytes": 139558912,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": null,
+      "cgroup_after": null
+    },
+    {
+      "workers": [
+        {
+          "peak_rss_mib": 133.84375,
+          "elapsed_seconds_including_import": 0.47220674995332956,
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2",
+            "magika": "0.6.3",
+            "onnxruntime": "1.20.1"
+          },
+          "case": "shared-image-64.pptx",
+          "fixture_sha256": "303cf0ce838e81bd81a85a09c470be8c49c3e9e4ccfa36bea3d309ff5ea13540",
+          "input_bytes": 881764,
+          "output_sha256": "13fa6a64cfdd7b5db5163149f1ab49f3482658ec10b901e933bdfc99f6be2e12",
+          "output_bytes": 5877
+        }
+      ],
+      "elapsed_seconds_all_workers": 0.597783875069581,
+      "sampled_process_tree_peak_bytes": 140673024,
+      "sampling_interval_seconds": 0.03,
+      "cgroup_before": null,
+      "cgroup_after": null
+    }
+  ]
+}
