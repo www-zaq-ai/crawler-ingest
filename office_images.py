@@ -27,6 +27,7 @@ from PIL.TiffImagePlugin import BITSPERSAMPLE, PHOTOMETRIC_INTERPRETATION
 
 from markdown_images import SpreadsheetTables, escape_text, iter_images
 from office_paths import manifest_path, validate_artifact_paths
+from xlsx_tables import open_xlsx_workbook, write_worksheet_table
 
 R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 A = 'http://schemas.openxmlformats.org/drawingml/2006/main'
@@ -512,13 +513,9 @@ def _cell(marker):
 
 
 def _xlsx(extraction, source, converter, tables):
-    import pandas as pd
-    from markitdown import StreamInfo
-    # Same cell conversion as pinned MarkItDown, but worksheet identity remains
-    # available when drawings are appended. Never split/match rendered headings.
-    sheets = pd.read_excel(source, sheet_name=None, engine='openpyxl')
     sections = []
-    with ZipFile(source) as package:
+    with open_xlsx_workbook(source) as workbook_tables, ZipFile(source) as package:
+        sheets = {sheet.title: sheet for sheet in workbook_tables.worksheets}
         workbook = next((part for part in _relationships(package, '', 'officeDocument').values()
                          if part in package.namelist()), 'xl/workbook.xml')
         rels = _relationships(package, workbook, 'worksheet')
@@ -528,15 +525,20 @@ def _xlsx(extraction, source, converter, tables):
         for sheet_index, sheet in enumerate(ET.fromstring(package.read(workbook)).find(f'{{{S}}}sheets'), 1):
             relationship_id = sheet.get(f'{{{R}}}id')
             if relationship_id in chartsheets:
-                # pandas excludes chart-only tabs; rendering them is out of scope.
                 # Keep the original workbook index for subsequent worksheets.
                 continue
             part = rels[relationship_id]
             name = sheet.get('name')
-            html = sheets[name].to_html(index=False)
-            # Escape text within the HTML cells before Markdownify emits table delimiters.
-            table = converter.convert_stream(BytesIO(html.encode('utf-8')),
-                stream_info=StreamInfo(extension='.html'), escape_misc=True).text_content.strip()
+            with StringIO() as output:
+                write_worksheet_table(sheets[name], output, literal_cells=True)
+                table = output.getvalue()
+            if converter is not None:
+                from markitdown import StreamInfo
+
+                # Explicit converters receive the already-rendered Markdown table.
+                with BytesIO(table.encode('utf-8')) as stream:
+                    table = converter.convert_stream(stream, stream_info=StreamInfo(
+                        extension='.md', charset='utf-8')).text_content.strip()
             section = f'## {escape_text(name)}\n{tables.protect(table)}\n\n'
             sheet_rels = _relationships(package, part)
             pictures = []
@@ -626,6 +628,7 @@ def extract_office(source, output, images_dir, converter=None, *, protected_tabl
     Partial/fatal failures are explicit in the manifest; no asset is deleted.
     Caller output paths must be distinct for simultaneous conversions.
     A caller supplying protected_tables restores the tables after image injection.
+    An explicit converter receives rendered Markdown tables for XLSX.
     """
     extraction = Extraction(source, output, images_dir)
     try:
@@ -635,10 +638,8 @@ def extract_office(source, output, images_dir, converter=None, *, protected_tabl
         extraction.manifest.update(status='failed')
         extraction.manifest['errors'].append({'code': 'invalid_paths', 'message': str(exc)})
         return extraction.manifest
-    from markitdown import MarkItDown
     try:
         extraction.directory.mkdir(parents=True, exist_ok=True)
-        converter = converter or MarkItDown()
         extension = Path(source).suffix.lower()
         if extension in {'.docx', '.pptx', '.xlsx'} and not is_zipfile(source):
             raise ValueError('Expected an OOXML ZIP package')
@@ -648,9 +649,11 @@ def extract_office(source, output, images_dir, converter=None, *, protected_tabl
         if extension == '.xlsx':
             markdown = _xlsx(extraction, source, converter, tables)
         elif extension in {'.docx', '.pptx'}:
+            from markitdown import MarkItDown, StreamInfo
+
+            converter = converter or MarkItDown()
             stream, originals = _pptx_input(source) if extension == '.pptx' else (None, {})
             stream, inventory = _safe_labels(stream or source, extension)
-            from markitdown import StreamInfo
             markdown = converter.convert_stream(stream, stream_info=StreamInfo(extension=extension), keep_data_uris=True).text_content
             markdown = extraction.rewrite(markdown, inventory.labels, originals, inventory.expected)
             markdown = inventory.restore_text(markdown)

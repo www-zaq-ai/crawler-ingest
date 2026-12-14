@@ -2,12 +2,13 @@
 
 Two read-only passes retain column summaries, then emit rows. openpyxl still
 owns workbook metadata/shared strings; memory is not strictly constant for every
-XLSX producer. This helper deliberately has no MarkItDown dependency so the
-Office image path can reuse it when that path is integrated.
+XLSX producer. The default and Office image paths share the per-worksheet writer.
 """
 
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
 import math
 import re
 from sys import float_info, get_int_max_str_digits
@@ -222,13 +223,16 @@ class _Column:
         return str(value).replace("\t", "\\t").replace("\r", "\\r").replace("\n", "\\n")
 
 
-def _cell_text(text):
-    # Equivalent to the old pandas HTML + markdownify default text handling.
-    # Pipes intentionally remain unescaped, matching the existing output.
+def _cell_text(text, *, literal):
     text = str(text).strip().replace("  ", "\u00a0\u00a0")
     text = re.sub(r"[\t \r\n]*[\r\n][\t \r\n]*", "\n", text)
-    text = re.sub(r"[\t ]+", " ", text)
-    return text.replace("*", r"\*").replace("_", r"\_").strip().replace("\n", " ")
+    text = re.sub(r"[\t ]+", " ", text).strip().replace("\n", " ")
+    if literal:
+        # Match the image path's legacy escaping before adding table separators.
+        text = re.sub(r"([]\\&<`[>~=+|])", r"\\\1", text)
+        text = re.sub(r"(\s|^)(-+|#{1,6})(?=\s|$)", r"\1\\\2", text)
+        text = re.sub(r"((?:\s|^)[0-9]{1,9})([.)])(?=\s|$)", r"\1\\\2", text)
+    return text.replace("*", r"\*").replace("_", r"\_")
 
 
 def _headers(values, width):
@@ -275,11 +279,13 @@ def _format_headers(names):
         highest = max(integers, default=0)
         # Incompatible signed and unsigned integers keep the index as objects.
         if -(2 ** 63) <= lowest and highest < 2 ** 64 and not (lowest < 0 and highest >= 2 ** 63):
-            return [_cell_text(float(name)) for name in names]
-    return [_cell_text(name) for name in names]
+            return [float(name) for name in names]
+    return names
 
 
-def _write_sheet(sheet, output):
+def write_worksheet_table(sheet, output: TextIO, *, literal_cells=False):
+    """Write one worksheet's table into a caller-owned text stream."""
+    cell_text = partial(_cell_text, literal=literal_cells)
     # Ignore dimensions: producers can leave stale or style-only used ranges.
     sheet.reset_dimensions()
     columns = []
@@ -302,7 +308,8 @@ def _write_sheet(sheet, output):
         return
     while len(columns) < width:
         columns.append(_Column())
-    output.write("| " + " | ".join(_headers(headers[:width], width)) + " |\n")
+    names = _headers(headers[:width], width)
+    output.write("| " + " | ".join(map(cell_text, names)) + " |\n")
     output.write("| " + " | ".join("---" for _ in range(width)) + " |")
     rows = last_row - 1
     # Exhaust the iterator even after the last data row so its ZIP reader closes.
@@ -314,27 +321,30 @@ def _write_sheet(sheet, output):
             if index:
                 output.write(" | ")
             value = _value(row[index]) if index < len(row) else ""
-            output.write(_cell_text(columns[index].render(value, rows)))
+            output.write(cell_text(columns[index].render(value, rows)))
         output.write(" |")
 
 
-def write_xlsx_markdown(input_path, output: TextIO):
-    """Write ordinary worksheet tables; chartsheets and embedded images are ignored.
-
-    The caller owns output and publication. Cached formulas are read as values,
-    as in the previous pandas/openpyxl path; this never calculates formulas.
-    """
+@contextmanager
+def open_xlsx_workbook(input_path):
+    """Open a read-only workbook with cached formula values."""
     from openpyxl import load_workbook
 
     # Own the input stream too: openpyxl cannot close its archive if loading fails.
     with open(input_path, "rb") as source:
         workbook = load_workbook(source, read_only=True, data_only=True, keep_links=False)
         try:
-            for index, sheet in enumerate(workbook.worksheets):
-                if index:
-                    output.write("\n\n")
-                heading = f"## {sheet.title}".rstrip()
-                output.write(heading + "\n")
-                _write_sheet(sheet, output)
+            yield workbook
         finally:
             workbook.close()
+
+
+def write_xlsx_markdown(input_path, output: TextIO):
+    """Write ordinary worksheet tables, skipping chartsheets and embedded images."""
+    with open_xlsx_workbook(input_path) as workbook:
+        for index, sheet in enumerate(workbook.worksheets):
+            if index:
+                output.write("\n\n")
+            heading = f"## {sheet.title}".rstrip()
+            output.write(heading + "\n")
+            write_worksheet_table(sheet, output)

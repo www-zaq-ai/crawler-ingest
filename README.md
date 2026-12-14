@@ -203,10 +203,9 @@ The compatibility CLI `python office_pipeline.py input.docx --output final.md`
 also uses guarded publication and prints a JSON status/error summary.
 
 ZAQ continues to invoke `docx_to_md.py`, `pptx_to_md.py`, or `xlsx_to_md.py`.
-Fetch `office_images.py`, `office_pipeline.py`, `markdown_images.py`, and
-`office_paths.py` alongside the converter scripts from the same pinned
-crawler-ingest revision. Update the revision pin and fetch list in the ZAQ
-repository as a separate change.
+Ship `office_images.py`, `office_pipeline.py`, `markdown_images.py`,
+`office_paths.py`, and `xlsx_tables.py` with the converter scripts from the
+same pinned crawler-ingest revision.
 
 A description report with `status: success` certifies the published Markdown.
 Publication stages both artifacts, installs a failed `publication_incomplete`
@@ -312,7 +311,10 @@ Integer text that exceeds Python's configured decimal digit limit or would overf
 
 The streaming converter publishes regular file output atomically and sends completed Markdown directly to existing special destinations such as named pipes. A conversion failure preserves the existing destination. It uses cached formula values and ignores chartsheets and embedded images. Shared strings and workbook metadata still consume memory. The measured RSS target applies to the streaming benchmark and its environment.
 
-Use `--describe-images` or `--images-dir` to process embedded XLSX images. These modes render worksheet tables through pandas and MarkItDown and preserve the sheet identity used to associate each image with its worksheet.
+Use `--describe-images` or `--images-dir` to process embedded XLSX images.
+Both modes use the same read-only openpyxl table writer as default conversion,
+preserving oversized text identifiers. They buffer each table for image
+processing and associate drawings with their source worksheet.
 
 ```bash
 # Single file (all sheets)
