@@ -15,3 +15,5 @@ plan/
 /benchmarks/xlsx-memory/review.md
 /tests/fixtures/xlsx_memory_baseline.json
 /tests/fixtures/xlsx_memory_target.json
+/_build/
+/dist/

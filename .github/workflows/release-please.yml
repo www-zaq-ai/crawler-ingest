@@ -1,0 +1,40 @@
+name: Release Please
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    if: github.repository == 'www-zaq-ai/crawler-ingest'
+    runs-on: ubuntu-24.04
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v4
+        id: release
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  precompile:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/precompile.yml
+    with:
+      source: ${{ needs.release-please.outputs.tag }}
+      tag: ${{ needs.release-please.outputs.tag }}
+
+  publish-release:
+    needs: [release-please, precompile]
+    if: needs.release-please.outputs.release_created == 'true'
+    uses: ./.github/workflows/publish-release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag }}

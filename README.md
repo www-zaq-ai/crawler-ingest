@@ -24,6 +24,13 @@ A pipeline that converts PDFs into clean, vector-DB-ready markdown — extractin
 
 ---
 
+## Standalone converters
+
+The release archives provide one `crawler-ingest` command with bundled Python,
+Java and converter libraries. ZAQ installs the archive through the tagged
+`crawler_ingest` Mix dependency. See the [release and integration guide](docs/releases.md)
+for supported platforms, command mappings and local builds.
+
 ## 🚀 Quick Start
 
 ### Crawl a website
