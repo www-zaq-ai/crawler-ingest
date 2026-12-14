@@ -1,0 +1,386 @@
+{
+  "samples": [
+    {
+      "stage": "before",
+      "iteration": 1,
+      "reports": [
+        {
+          "peak_rss_mib": 463.078125,
+          "elapsed_seconds_including_import": 1.1181032500462607,
+          "python": "3.13.0 (main, Nov  5 2024, 14:06:46) [Clang 15.0.0 (clang-1500.1.0.2.5)]",
+          "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+          "architecture": "arm64",
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2"
+          },
+          "revision": "212a775d577f3ebe4566d48d31e570ed91d35649",
+          "format": "docx",
+          "mode": "ordinary",
+          "occurrences": 64,
+          "unique_images": 1,
+          "image_bytes": 787312,
+          "input_bytes": 790637,
+          "fixture_sha256": "fe7847ec72dd13820f63238207eec4011d25edf2a01cb7b8c63e61c3c2956cd0",
+          "output_bytes": 5054,
+          "output_sha256": "40f2b220a5a71b15443393615766d16bd37a4d2ccd14a19622db18218923b819",
+          "baseline_peak_rss_mib": 468.671875,
+          "rss_ratio_to_baseline": 0.988064677446241
+        },
+        {
+          "peak_rss_mib": 133.796875,
+          "elapsed_seconds_including_import": 0.47266441595274955,
+          "python": "3.13.0 (main, Nov  5 2024, 14:06:46) [Clang 15.0.0 (clang-1500.1.0.2.5)]",
+          "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+          "architecture": "arm64",
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2"
+          },
+          "revision": "212a775d577f3ebe4566d48d31e570ed91d35649",
+          "format": "pptx",
+          "mode": "ordinary",
+          "occurrences": 64,
+          "unique_images": 1,
+          "image_bytes": 787312,
+          "input_bytes": 881764,
+          "fixture_sha256": "303cf0ce838e81bd81a85a09c470be8c49c3e9e4ccfa36bea3d309ff5ea13540",
+          "output_bytes": 5877,
+          "output_sha256": "13fa6a64cfdd7b5db5163149f1ab49f3482658ec10b901e933bdfc99f6be2e12",
+          "baseline_peak_rss_mib": 133.484375,
+          "rss_ratio_to_baseline": 1.0023410979749503
+        }
+      ]
+    },
+    {
+      "stage": "after",
+      "iteration": 1,
+      "reports": [
+        {
+          "peak_rss_mib": 134.890625,
+          "elapsed_seconds_including_import": 0.4780572500312701,
+          "python": "3.13.0 (main, Nov  5 2024, 14:06:46) [Clang 15.0.0 (clang-1500.1.0.2.5)]",
+          "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+          "architecture": "arm64",
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2"
+          },
+          "revision": "09acbd86b94b8070d171d8de064a0e1ee7cfb705",
+          "format": "docx",
+          "mode": "ordinary",
+          "occurrences": 64,
+          "unique_images": 1,
+          "image_bytes": 787312,
+          "input_bytes": 790637,
+          "fixture_sha256": "fe7847ec72dd13820f63238207eec4011d25edf2a01cb7b8c63e61c3c2956cd0",
+          "output_bytes": 5054,
+          "output_sha256": "40f2b220a5a71b15443393615766d16bd37a4d2ccd14a19622db18218923b819",
+          "baseline_peak_rss_mib": 468.671875,
+          "rss_ratio_to_baseline": 0.2878146357726288
+        },
+        {
+          "peak_rss_mib": 135.0,
+          "elapsed_seconds_including_import": 0.4876500000245869,
+          "python": "3.13.0 (main, Nov  5 2024, 14:06:46) [Clang 15.0.0 (clang-1500.1.0.2.5)]",
+          "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+          "architecture": "arm64",
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2"
+          },
+          "revision": "09acbd86b94b8070d171d8de064a0e1ee7cfb705",
+          "format": "pptx",
+          "mode": "ordinary",
+          "occurrences": 64,
+          "unique_images": 1,
+          "image_bytes": 787312,
+          "input_bytes": 881764,
+          "fixture_sha256": "303cf0ce838e81bd81a85a09c470be8c49c3e9e4ccfa36bea3d309ff5ea13540",
+          "output_bytes": 5877,
+          "output_sha256": "13fa6a64cfdd7b5db5163149f1ab49f3482658ec10b901e933bdfc99f6be2e12",
+          "baseline_peak_rss_mib": 133.484375,
+          "rss_ratio_to_baseline": 1.0113543251785087
+        }
+      ]
+    },
+    {
+      "stage": "before",
+      "iteration": 2,
+      "reports": [
+        {
+          "peak_rss_mib": 466.109375,
+          "elapsed_seconds_including_import": 0.8177635000320151,
+          "python": "3.13.0 (main, Nov  5 2024, 14:06:46) [Clang 15.0.0 (clang-1500.1.0.2.5)]",
+          "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+          "architecture": "arm64",
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2"
+          },
+          "revision": "212a775d577f3ebe4566d48d31e570ed91d35649",
+          "format": "docx",
+          "mode": "ordinary",
+          "occurrences": 64,
+          "unique_images": 1,
+          "image_bytes": 787312,
+          "input_bytes": 790637,
+          "fixture_sha256": "fe7847ec72dd13820f63238207eec4011d25edf2a01cb7b8c63e61c3c2956cd0",
+          "output_bytes": 5054,
+          "output_sha256": "40f2b220a5a71b15443393615766d16bd37a4d2ccd14a19622db18218923b819",
+          "baseline_peak_rss_mib": 468.671875,
+          "rss_ratio_to_baseline": 0.9945324220703451
+        },
+        {
+          "peak_rss_mib": 134.296875,
+          "elapsed_seconds_including_import": 0.4699097500415519,
+          "python": "3.13.0 (main, Nov  5 2024, 14:06:46) [Clang 15.0.0 (clang-1500.1.0.2.5)]",
+          "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+          "architecture": "arm64",
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2"
+          },
+          "revision": "212a775d577f3ebe4566d48d31e570ed91d35649",
+          "format": "pptx",
+          "mode": "ordinary",
+          "occurrences": 64,
+          "unique_images": 1,
+          "image_bytes": 787312,
+          "input_bytes": 881764,
+          "fixture_sha256": "303cf0ce838e81bd81a85a09c470be8c49c3e9e4ccfa36bea3d309ff5ea13540",
+          "output_bytes": 5877,
+          "output_sha256": "13fa6a64cfdd7b5db5163149f1ab49f3482658ec10b901e933bdfc99f6be2e12",
+          "baseline_peak_rss_mib": 133.484375,
+          "rss_ratio_to_baseline": 1.0060868547348707
+        }
+      ]
+    },
+    {
+      "stage": "after",
+      "iteration": 2,
+      "reports": [
+        {
+          "peak_rss_mib": 135.984375,
+          "elapsed_seconds_including_import": 0.47606795793399215,
+          "python": "3.13.0 (main, Nov  5 2024, 14:06:46) [Clang 15.0.0 (clang-1500.1.0.2.5)]",
+          "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+          "architecture": "arm64",
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2"
+          },
+          "revision": "09acbd86b94b8070d171d8de064a0e1ee7cfb705",
+          "format": "docx",
+          "mode": "ordinary",
+          "occurrences": 64,
+          "unique_images": 1,
+          "image_bytes": 787312,
+          "input_bytes": 790637,
+          "fixture_sha256": "fe7847ec72dd13820f63238207eec4011d25edf2a01cb7b8c63e61c3c2956cd0",
+          "output_bytes": 5054,
+          "output_sha256": "40f2b220a5a71b15443393615766d16bd37a4d2ccd14a19622db18218923b819",
+          "baseline_peak_rss_mib": 468.671875,
+          "rss_ratio_to_baseline": 0.2901483580596766
+        },
+        {
+          "peak_rss_mib": 133.515625,
+          "elapsed_seconds_including_import": 0.46485641703475267,
+          "python": "3.13.0 (main, Nov  5 2024, 14:06:46) [Clang 15.0.0 (clang-1500.1.0.2.5)]",
+          "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+          "architecture": "arm64",
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2"
+          },
+          "revision": "09acbd86b94b8070d171d8de064a0e1ee7cfb705",
+          "format": "pptx",
+          "mode": "ordinary",
+          "occurrences": 64,
+          "unique_images": 1,
+          "image_bytes": 787312,
+          "input_bytes": 881764,
+          "fixture_sha256": "303cf0ce838e81bd81a85a09c470be8c49c3e9e4ccfa36bea3d309ff5ea13540",
+          "output_bytes": 5877,
+          "output_sha256": "13fa6a64cfdd7b5db5163149f1ab49f3482658ec10b901e933bdfc99f6be2e12",
+          "baseline_peak_rss_mib": 133.484375,
+          "rss_ratio_to_baseline": 1.000234109797495
+        }
+      ]
+    },
+    {
+      "stage": "before",
+      "iteration": 3,
+      "reports": [
+        {
+          "peak_rss_mib": 465.34375,
+          "elapsed_seconds_including_import": 0.8131652500014752,
+          "python": "3.13.0 (main, Nov  5 2024, 14:06:46) [Clang 15.0.0 (clang-1500.1.0.2.5)]",
+          "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+          "architecture": "arm64",
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2"
+          },
+          "revision": "212a775d577f3ebe4566d48d31e570ed91d35649",
+          "format": "docx",
+          "mode": "ordinary",
+          "occurrences": 64,
+          "unique_images": 1,
+          "image_bytes": 787312,
+          "input_bytes": 790637,
+          "fixture_sha256": "fe7847ec72dd13820f63238207eec4011d25edf2a01cb7b8c63e61c3c2956cd0",
+          "output_bytes": 5054,
+          "output_sha256": "40f2b220a5a71b15443393615766d16bd37a4d2ccd14a19622db18218923b819",
+          "baseline_peak_rss_mib": 468.671875,
+          "rss_ratio_to_baseline": 0.9928988164694116
+        },
+        {
+          "peak_rss_mib": 134.25,
+          "elapsed_seconds_including_import": 0.4612959169317037,
+          "python": "3.13.0 (main, Nov  5 2024, 14:06:46) [Clang 15.0.0 (clang-1500.1.0.2.5)]",
+          "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+          "architecture": "arm64",
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2"
+          },
+          "revision": "212a775d577f3ebe4566d48d31e570ed91d35649",
+          "format": "pptx",
+          "mode": "ordinary",
+          "occurrences": 64,
+          "unique_images": 1,
+          "image_bytes": 787312,
+          "input_bytes": 881764,
+          "fixture_sha256": "303cf0ce838e81bd81a85a09c470be8c49c3e9e4ccfa36bea3d309ff5ea13540",
+          "output_bytes": 5877,
+          "output_sha256": "13fa6a64cfdd7b5db5163149f1ab49f3482658ec10b901e933bdfc99f6be2e12",
+          "baseline_peak_rss_mib": 133.484375,
+          "rss_ratio_to_baseline": 1.005735690038628
+        }
+      ]
+    },
+    {
+      "stage": "after",
+      "iteration": 3,
+      "reports": [
+        {
+          "peak_rss_mib": 136.0,
+          "elapsed_seconds_including_import": 0.47903895808849484,
+          "python": "3.13.0 (main, Nov  5 2024, 14:06:46) [Clang 15.0.0 (clang-1500.1.0.2.5)]",
+          "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+          "architecture": "arm64",
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2"
+          },
+          "revision": "09acbd86b94b8070d171d8de064a0e1ee7cfb705",
+          "format": "docx",
+          "mode": "ordinary",
+          "occurrences": 64,
+          "unique_images": 1,
+          "image_bytes": 787312,
+          "input_bytes": 790637,
+          "fixture_sha256": "fe7847ec72dd13820f63238207eec4011d25edf2a01cb7b8c63e61c3c2956cd0",
+          "output_bytes": 5054,
+          "output_sha256": "40f2b220a5a71b15443393615766d16bd37a4d2ccd14a19622db18218923b819",
+          "baseline_peak_rss_mib": 468.671875,
+          "rss_ratio_to_baseline": 0.2901816969494916
+        },
+        {
+          "peak_rss_mib": 134.328125,
+          "elapsed_seconds_including_import": 0.4668207500362769,
+          "python": "3.13.0 (main, Nov  5 2024, 14:06:46) [Clang 15.0.0 (clang-1500.1.0.2.5)]",
+          "platform": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+          "architecture": "arm64",
+          "dependencies": {
+            "markitdown": "0.1.5",
+            "mammoth": "1.11.0",
+            "python-pptx": "1.0.2",
+            "Pillow": "12.1.1",
+            "lxml": "6.1.3",
+            "markdownify": "1.2.2"
+          },
+          "revision": "09acbd86b94b8070d171d8de064a0e1ee7cfb705",
+          "format": "pptx",
+          "mode": "ordinary",
+          "occurrences": 64,
+          "unique_images": 1,
+          "image_bytes": 787312,
+          "input_bytes": 881764,
+          "fixture_sha256": "303cf0ce838e81bd81a85a09c470be8c49c3e9e4ccfa36bea3d309ff5ea13540",
+          "output_bytes": 5877,
+          "output_sha256": "13fa6a64cfdd7b5db5163149f1ab49f3482658ec10b901e933bdfc99f6be2e12",
+          "baseline_peak_rss_mib": 133.484375,
+          "rss_ratio_to_baseline": 1.0063209645323656
+        }
+      ]
+    }
+  ],
+  "medians": {
+    "before": {
+      "docx": {
+        "peak_rss_mib": 465.34375,
+        "elapsed_seconds_including_import": 0.8177635000320151
+      },
+      "pptx": {
+        "peak_rss_mib": 134.25,
+        "elapsed_seconds_including_import": 0.4699097500415519
+      }
+    },
+    "after": {
+      "docx": {
+        "peak_rss_mib": 135.984375,
+        "elapsed_seconds_including_import": 0.4780572500312701
+      },
+      "pptx": {
+        "peak_rss_mib": 134.328125,
+        "elapsed_seconds_including_import": 0.4668207500362769
+      }
+    }
+  }
+}
