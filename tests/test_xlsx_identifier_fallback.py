@@ -4,6 +4,8 @@ These expectations are independent of the streaming implementation. Each case
 publishes a real workbook, including a successful sibling worksheet.
 """
 
+import sys
+
 import pytest
 
 import xlsx_to_md
@@ -129,7 +131,24 @@ def test_short_padded_values_remain_numeric(tmp_path):
     assert_published(tmp_path, ["001", "002"], ["1", "2"])
 
 
-def test_float_overflow_identifier_with_blank_preserves_identifier(tmp_path):
+@pytest.mark.parametrize("mode", [None, "--images-dir", "--describe-images"],
+                         ids=["default", "images-dir", "describe-images"])
+def test_float_overflow_identifier_with_blank_preserves_identifier(tmp_path, monkeypatch, mode):
     # The legacy converter coerces the identifier to inf when a blank is present.
     identifier = "9" * 310
-    assert_published(tmp_path, [identifier, None], [identifier, "NaN"])
+    values = [identifier, None]
+    if mode is None:
+        assert_published(tmp_path, values, [identifier, "NaN"])
+        return
+
+    source = tmp_path / "identifiers.xlsx"
+    write_identifier_workbook(source, values, title="Identifiers")
+    args = ["xlsx_to_md.py", str(source), "--quiet", mode]
+    if mode == "--images-dir":
+        args.append(str(tmp_path / "images"))
+    monkeypatch.setattr(sys, "argv", args)
+    with pytest.raises(SystemExit) as result:
+        xlsx_to_md.main()
+    assert result.value.code == 0
+    markdown = source.with_suffix(".md").read_text(encoding="utf-8")
+    assert f"| {identifier} | 1 |\n| NaN | 1 |" in markdown
