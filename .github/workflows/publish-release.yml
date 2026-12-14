@@ -1,0 +1,82 @@
+name: Verify and publish GitHub assets
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: crawler-ingest-publish-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'www-zaq-ai/crawler-ingest'
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: archive-*
+          merge-multiple: true
+      - name: Verify the tested matrix and produce the release manifest
+        run: python3 scripts/verify_release_assets.py "$TAG" artifacts > artifacts/checksums.txt
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "28.1"
+          elixir-version: "1.20.4"
+      - name: Test the Mix installer
+        run: mix test
+      - name: Upload missing assets and verify downloaded bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json isDraft,assets > github-release.json
+          for artifact in artifacts/*.tar.gz artifacts/checksums.txt; do
+            name=$(basename "$artifact")
+            if jq -e --arg name "$name" '.assets | any(.name == $name)' github-release.json >/dev/null; then
+              continue
+            fi
+            jq -e '.isDraft' github-release.json >/dev/null
+            gh release upload "$TAG" "$artifact"
+          done
+          gh release download "$TAG" --pattern 'crawler-ingest-*.tar.gz' --pattern checksums.txt --dir downloaded
+          cmp artifacts/checksums.txt downloaded/checksums.txt
+          (cd downloaded && sha256sum --strict --check checksums.txt)
+      - name: Make the verified release public and check anonymous downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if jq -e '.isDraft' github-release.json >/dev/null; then
+            gh release edit "$TAG" --draft=false
+          fi
+          base_url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+          mkdir public-assets
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
+            "$base_url/checksums.txt" --output public-assets/checksums.txt
+          cmp artifacts/checksums.txt public-assets/checksums.txt
+          while read -r _ asset; do
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors \
+              "$base_url/$asset" --output "public-assets/$asset"
+          done < public-assets/checksums.txt
+          (cd public-assets && sha256sum --strict --check checksums.txt)
+          manifest_digest=$(sha256sum public-assets/checksums.txt | cut -d ' ' -f1)
+          echo "CRAWLER_INGEST_RELEASE_CHECKSUM=$manifest_digest" >> "$GITHUB_ENV"
+          printf 'SHA-256 of checksums.txt for %s: `%s`\n' "$TAG" "$manifest_digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Install the Git dependency and run a relocated OTP release
+        run: |
+          bash scripts/check_mix_consumer.sh --git "$GITHUB_REPOSITORY" "$TAG" "$CRAWLER_INGEST_RELEASE_CHECKSUM"

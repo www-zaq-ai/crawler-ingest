@@ -32,6 +32,11 @@ class PDFPipeline:
         """Print log message if verbose"""
         if self.verbose:
             print(message)
+
+    def child_command(self, step: str) -> list[str]:
+        if getattr(sys, 'frozen', False):
+            return [self.python, step.replace('_', '-')]
+        return [self.python, self.scripts[step]]
     
     def run_command(self, cmd: list, step_name: str) -> bool:
         self.log(f"\n--- {step_name} ---")
@@ -113,7 +118,7 @@ class PDFPipeline:
         
         # Step 1: Extract PDF with images (page-aware)
         cmd = [
-            self.python, self.scripts['pdf_to_md'],
+            *self.child_command('pdf_to_md'),
             str(pdf_path), str(output_md),
             '--with-images', '--images-dir', str(images_dir),
             '--image-heavy-threshold', str(image_heavy_threshold)
@@ -129,7 +134,7 @@ class PDFPipeline:
         
         # Step 2: Remove duplicate images
         cmd = [
-            self.python, self.scripts['image_dedup'],
+            *self.child_command('image_dedup'),
             str(images_folder),
             '--threshold', str(threshold)
         ]
@@ -149,7 +154,7 @@ class PDFPipeline:
         # Step 3: Get image descriptions with Pixtral
         page_classification_file = images_folder / 'page_classification.json'
         cmd = [
-            self.python, self.scripts['image_to_text'],
+            *self.child_command('image_to_text'),
             '--folder', str(images_folder),
             '--output', str(descriptions_json),
             '--prompt-mode', prompt_mode
@@ -169,7 +174,7 @@ class PDFPipeline:
         # Step 4: Clean markdown (remove duplicate image references)
         if has_duplicates:
             cmd = [
-                self.python, self.scripts['clean_md'],
+                *self.child_command('clean_md'),
                 str(output_md),
                 '--mapping', str(duplicate_mapping)
             ]
@@ -180,7 +185,7 @@ class PDFPipeline:
         
         # Step 5: Inject image descriptions
         cmd = [
-            self.python, self.scripts['inject_descriptions'],
+            *self.child_command('inject_descriptions'),
             str(output_md),
             '--descriptions', str(descriptions_json),
             '--format', format_style

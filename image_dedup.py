@@ -238,7 +238,7 @@ def process_image_folder(folder_path, threshold=5, hash_size=8, delete_duplicate
     return len(unique_paths), len(duplicate_mapping), duplicate_mapping
 
 
-if __name__ == "__main__":
+def main():
     import argparse
     
     parser = argparse.ArgumentParser(
@@ -289,3 +289,7 @@ Examples:
         print(f"Error: {e}")
         import sys
         sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

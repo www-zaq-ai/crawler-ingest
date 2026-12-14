@@ -16,6 +16,7 @@ import shutil
 import argparse
 import tempfile
 import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -28,16 +29,17 @@ def _java_usable(java_bin):
     a Java Runtime", so presence alone is not proof of a usable JVM.
     """
     try:
-        result = subprocess.run(
-            [java_bin, '-version'], capture_output=True, timeout=10
-        )
+        with _java_library_path():
+            result = subprocess.run(
+                [java_bin, '-version'], capture_output=True, timeout=10
+            )
     except (OSError, subprocess.SubprocessError):
         return False
 
     return result.returncode == 0
 
 
-def _no_java_message(tried):
+def _no_java_message(tried, frozen=False):
     """
     Build an actionable failure message naming every candidate we ruled out.
 
@@ -45,11 +47,15 @@ def _no_java_message(tried):
     at a `java` that plainly exists on PATH.
     """
     attempts = '\n'.join(f'  - {t}' for t in tried)
+    repair = (
+        'Reinstall the crawler-ingest bundle for this platform.' if frozen else
+        'Fix: `pip install -r requirements.txt` (installs jdk4py, a '
+        'self-contained runtime), or install a JRE 11+ system-wide.'
+    )
     return (
         'No usable Java runtime found. Open Data Loader needs a JRE 11+.\n'
         f'Tried:\n{attempts}\n'
-        'Fix: `pip install -r requirements.txt` (installs jdk4py, a '
-        'self-contained runtime), or install a JRE 11+ system-wide.'
+        f'{repair}'
     )
 
 
@@ -68,7 +74,9 @@ def ensure_java_runtime():
     """
     tried = []
 
-    system_java = shutil.which('java')
+    frozen = getattr(sys, 'frozen', False)
+    # The archive's Java is part of the tested artifact on every target.
+    system_java = None if frozen else shutil.which('java')
     if system_java:
         if _java_usable(system_java):
             return None
@@ -79,7 +87,7 @@ def ensure_java_runtime():
         import jdk4py
     except ImportError:
         tried.append('jdk4py (not installed)')
-        raise RuntimeError(_no_java_message(tried))
+        raise RuntimeError(_no_java_message(tried, frozen))
 
     java_bin = Path(jdk4py.JAVA)
 
@@ -88,11 +96,31 @@ def ensure_java_runtime():
     # would otherwise surface as an opaque non-zero exit from the loader's JAR.
     if not _java_usable(java_bin):
         tried.append(f'jdk4py runtime at {java_bin} (installed but does not run)')
-        raise RuntimeError(_no_java_message(tried))
+        raise RuntimeError(_no_java_message(tried, frozen))
 
     os.environ['JAVA_HOME'] = str(jdk4py.JAVA_HOME)
     os.environ['PATH'] = f'{java_bin.parent}{os.pathsep}' + os.environ.get('PATH', '')
     return java_bin
+
+
+@contextmanager
+def _java_library_path():
+    """Keep PyInstaller's Linux library search path out of JVM subprocesses."""
+    if not (getattr(sys, 'frozen', False) and sys.platform.startswith('linux')):
+        yield
+        return
+
+    bundled = os.environ.pop('LD_LIBRARY_PATH', None)
+    original = os.environ.get('LD_LIBRARY_PATH_ORIG')
+    if original is not None:
+        os.environ['LD_LIBRARY_PATH'] = original
+    try:
+        yield
+    finally:
+        if bundled is None:
+            os.environ.pop('LD_LIBRARY_PATH', None)
+        else:
+            os.environ['LD_LIBRARY_PATH'] = bundled
 
 
 # Must run before opendataloader_pdf resolves `java` from PATH.
@@ -246,7 +274,8 @@ def run_open_data_loader(pdf_path, output_dir, image_dir=None):
     else:
         kwargs['image_output'] = 'off'
 
-    opendataloader_pdf.convert(**kwargs)
+    with _java_library_path():
+        opendataloader_pdf.convert(**kwargs)
 
     md_file = output_dir / f'{pdf_path.stem}.md'
     if not md_file.exists():

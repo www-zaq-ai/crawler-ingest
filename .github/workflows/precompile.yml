@@ -1,0 +1,164 @@
+name: Build and test crawler-ingest archives
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Commit, branch, or tag to build
+        type: string
+        required: true
+  workflow_call:
+    inputs:
+      source:
+        type: string
+        required: true
+      tag:
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      build: ${{ steps.source.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source || github.sha }}
+      - name: Resolve the source commit and version
+        id: source
+        env:
+          TAG: ${{ inputs.tag }}
+          SOURCE: ${{ inputs.source || github.head_ref || github.ref_name }}
+        run: |
+          version=$(cat version.txt)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          build="$version"
+          source_ref=${SOURCE#refs/heads/}
+          if [[ -n "$TAG" ]]; then
+            test "$TAG" = "v$version"
+          elif [[ "$source_ref" != main ]]; then
+            branch=$(printf '%s' "$source_ref" | LC_ALL=C sed -E 's/[^a-zA-Z0-9-]+/-/g; s/^-+//; s/-+$//' | cut -c1-100)
+            build="$version-${branch:-$(git rev-parse --short HEAD)}-beta"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  archive:
+    needs: resolve
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: linux-x86_64-gnu
+            machine: x86-64
+          - runner: ubuntu-24.04-arm
+            target: linux-arm64-gnu
+            machine: aarch64
+          - runner: macos-15
+            target: macos-arm64
+            machine: arm64
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.target }}
+      MACHINE: ${{ matrix.machine }}
+      BUILD: ${{ needs.resolve.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.lock
+            requirements-build.lock
+      - name: Install locked application and packaging dependencies
+        run: |
+          python -m pip install --no-deps -r requirements.lock -r requirements-build.lock
+          python -m pip check
+      - name: Verify source and the requirements lock
+        run: |
+          python -m pip install pytest==9.1.1
+          python -m pytest tests -q
+          python scripts/verify_incomplete_lock.py
+      - name: Record direct source behavior
+        run: python scripts/check_release.py --source . --record source-contract.json
+      - name: Build native archive
+        run: python scripts/build_release.py --target "$TARGET" --build-name "$BUILD"
+      - name: Validate the relocated archive and record packaged behavior
+        shell: bash
+        run: |
+          relocated="$RUNNER_TEMP/relocated crawler ingest"
+          mkdir "$relocated"
+          tar -xzf "dist/crawler-ingest-v$BUILD-$TARGET.tar.gz" -C "$relocated"
+          bundle="$relocated/crawler-ingest"
+          executable="$bundle/crawler-ingest"
+          jvm="$bundle/_internal/jdk4py/java-runtime/bin/java"
+          file -L "$executable" "$jvm" | tee archive-architecture.txt
+          test "$(grep -ic "$MACHINE" archive-architecture.txt)" -eq 2
+          test -x "$executable" && test -x "$jvm"
+          while IFS= read -r -d '' link; do
+            test -e "$link"
+          done < <(find "$bundle" -type l -print0)
+          if [[ "$TARGET" = macos-* ]]; then
+            codesign --verify --strict "$executable"
+            codesign --verify --strict "$jvm"
+          fi
+          chmod -R a-w "$bundle"
+          python scripts/check_release.py --binary "$executable" --record archive-contract.json --compare source-contract.json
+          du -sk "$bundle" | tee archive-installed-kib.txt
+      - name: Run without Python or Java on Debian trixie-slim
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          docker build --tag crawler-ingest-debian-test --file - . <<'DOCKERFILE'
+          FROM debian:trixie-slim
+          RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 fontconfig fonts-liberation && rm -rf /var/lib/apt/lists/*
+          DOCKERFILE
+          docker run --rm --network none --read-only --user 1000:1000 \
+            --tmpfs /tmp:rw,nosuid,mode=1777 \
+            --mount "type=bind,src=$RUNNER_TEMP/relocated crawler ingest/crawler-ingest,dst=/opt/crawler-ingest,readonly" \
+            --mount "type=bind,src=$PWD/tests/fixtures,dst=/fixtures,readonly" \
+            crawler-ingest-debian-test /bin/sh -ec '
+              ! command -v python3
+              ! command -v java
+              export HOME=/tmp
+              cli=/opt/crawler-ingest/crawler-ingest
+              "$cli" pipeline /fixtures/sample.pdf --output /tmp/sample.md --images-dir /tmp/images
+              grep -q "Boundary Fixture" /tmp/sample.md
+              "$cli" docx-to-md /fixtures/office/embedded-images.docx --output /tmp/office.md --images-dir /tmp/office-assets
+              test -s /tmp/office.md
+            '
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "28.1"
+          elixir-version: "1.20.4"
+      - name: Verify archive installation and OTP release relocation
+        run: bash scripts/check_mix_consumer.sh "dist/crawler-ingest-v$BUILD-$TARGET.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-${{ env.BUILD }}-${{ matrix.target }}
+          path: dist/crawler-ingest-v${{ env.BUILD }}-${{ matrix.target }}.tar.gz*
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: evidence-${{ env.BUILD }}-${{ matrix.target }}
+          path: |
+            source-contract.json
+            archive-contract.json
+            archive-architecture.txt
+            archive-installed-kib.txt
+          if-no-files-found: error
